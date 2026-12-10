@@ -95,6 +95,7 @@ h1 { margin: 0; font-size: 25px; letter-spacing: -.04em; }
 
 .search-icon { color: #7d897f; font-size: 22px; line-height: 1; }
 .search-box input { width: 100%; border: 0; outline: 0; color: inherit; background: transparent; font-size: 12px; }
+.search-shortcut { flex: 0 0 auto; padding: 2px 6px; border: 1px solid #e1e5df; border-radius: 5px; color: #8a938b; background: #f7f8f5; font: inherit; font-size: 10px; }
 .search-box:focus-within { border-color: #70917a; box-shadow: 0 0 0 3px #e5eee5; }
 
 .list-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
@@ -120,6 +121,11 @@ h1 { margin: 0; font-size: 25px; letter-spacing: -.04em; }
   scrollbar-color: #cbd4ca transparent;
   scrollbar-width: thin;
 }
+.results-summary { margin: 10px 2px 0; color: #788279; font-size: 10px; }
+.show-more-button { display: block; min-height: 34px; margin: 10px auto 0; padding: 0 12px; border: 1px solid #dce5db; border-radius: 9px; color: #526e59; background: #fff; cursor: pointer; font-size: 11px; font-weight: 650; }
+.show-more-button:hover { background: #edf3ec; }
+.show-more-button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.show-more-button[hidden] { display: none; }
 
 .reading-card {
   padding: 12px;
@@ -131,6 +137,9 @@ h1 { margin: 0; font-size: 25px; letter-spacing: -.04em; }
 .reading-card.is-read { opacity: .7; }
 .card-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #7c867d; font-size: 10px; }
 .domain { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.domain-filter { max-width: 70%; padding: 0; overflow: hidden; border: 0; color: inherit; background: transparent; cursor: pointer; font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.domain-filter:hover { color: #355c45; text-decoration: underline; }
+.domain-filter:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
 .reading-title { display: block; margin-top: 6px; color: #29372d; font-size: 13px; font-weight: 650; line-height: 1.35; text-decoration: none; }
 .reading-title:hover { color: #355c45; text-decoration: underline; }
 .excerpt { display: -webkit-box; margin: 7px 0 0; overflow: hidden; color: #68716a; font-size: 11px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }

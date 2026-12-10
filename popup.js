@@ -2,7 +2,10 @@ const STORAGE_KEY = "readings";
 const VIEW_SETTINGS_KEY = "viewSettings";
 const BACKUP_FORMAT = "bandeja-de-lectura";
 const BACKUP_VERSION = 1;
+const MAX_OPEN_TABS = 10;
+const PAGE_SIZE = 50;
 const SORT_OPTIONS = ["newest", "oldest", "title"];
+const FILTER_LABELS = { all: "Todas", pending: "Pendientes", read: "Leídas", favorite: "Favoritas" };
 
 const elements = {
   count: document.querySelector("#reading-count"),
@@ -13,6 +16,7 @@ const elements = {
   search: document.querySelector("#search"),
   filters: document.querySelector("#filters"),
   sort: document.querySelector("#reading-sort"),
+  siteFilter: document.querySelector("#site-filter"),
   tagFilters: document.querySelector("#tag-filters"),
   markVisibleReadButton: document.querySelector("#mark-visible-read"),
   markVisiblePendingButton: document.querySelector("#mark-visible-pending"),
@@ -21,25 +25,36 @@ const elements = {
   tagVisibleForm: document.querySelector("#tag-visible-form"),
   tagVisibleInput: document.querySelector("#tag-visible-input"),
   removeVisibleTagButton: document.querySelector("#remove-visible-tag"),
-  status: document.querySelector("#status")
+  openVisiblePendingButton: document.querySelector("#open-visible-pending"),
+  toggleVisibleFavoritesButton: document.querySelector("#toggle-visible-favorites"),
+  status: document.querySelector("#status"),
+  resultsSummary: document.querySelector("#results-summary"),
+  showMoreButton: document.querySelector("#show-more-readings")
 };
 
 let readings = [];
 let activeFilter = "all";
 let activeTag = "";
+let activeUntagged = false;
+let activeDomain = "";
 let activeSort = "newest";
 let editingId = null;
 let lastDeletedReadings = [];
 let visiblePendingIds = [];
+let visiblePendingUrls = [];
 let visibleReadIds = [];
 let visibleReadings = [];
+let visibleFavoriteIdsToUpdate = [];
+let visibleFavoriteTarget = true;
+let renderedLimit = PAGE_SIZE;
 
 elements.saveButton?.addEventListener("click", saveCurrentPage);
 elements.settingsButton.addEventListener("click", openSettings);
 elements.inboxButton?.addEventListener("click", openFullInbox);
-elements.search.addEventListener("input", renderReadings);
+elements.search.addEventListener("input", handleSearchInput);
 elements.filters.addEventListener("click", handleFilterChange);
 elements.sort.addEventListener("change", saveSortPreference);
+elements.siteFilter?.addEventListener("click", handleSiteFilter);
 elements.tagFilters.addEventListener("click", handleTagFilter);
 elements.markVisibleReadButton?.addEventListener("click", markVisibleAsRead);
 elements.markVisiblePendingButton?.addEventListener("click", markVisibleAsPending);
@@ -48,9 +63,13 @@ elements.exportVisibleButton?.addEventListener("click", exportVisibleReadings);
 elements.tagVisibleForm?.addEventListener("submit", addTagToVisibleReadings);
 elements.tagVisibleInput?.addEventListener("input", updateRemoveTagButton);
 elements.removeVisibleTagButton?.addEventListener("click", removeTagFromVisibleReadings);
+elements.openVisiblePendingButton?.addEventListener("click", openVisiblePending);
+elements.toggleVisibleFavoritesButton?.addEventListener("click", updateVisibleFavorites);
+elements.showMoreButton?.addEventListener("click", showMoreReadings);
 elements.list.addEventListener("click", handleListAction);
 elements.list.addEventListener("submit", handleEditSubmit);
 elements.status.addEventListener("click", handleStatusAction);
+document.addEventListener("keydown", handleKeyboardShortcuts);
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
 
@@ -69,7 +88,6 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 
 loadReadings();
 loadViewSettings();
-chrome.action.setBadgeText({ text: "" });
 
 async function loadViewSettings() {
   try {
@@ -85,6 +103,7 @@ async function loadViewSettings() {
 
 async function saveSortPreference() {
   activeSort = validSort(elements.sort.value) ? elements.sort.value : "newest";
+  renderedLimit = PAGE_SIZE;
   renderReadings();
   try {
     await chrome.storage.local.set({ [VIEW_SETTINGS_KEY]: { sort: activeSort } });
@@ -149,6 +168,13 @@ async function handleListAction(event) {
   const { action, id } = button.dataset;
   if (action === "filter-tag") {
     activeTag = button.dataset.tag || "";
+    activeUntagged = false;
+    renderReadings();
+    return;
+  }
+  if (action === "filter-domain") {
+    activeDomain = button.dataset.domain || "";
+    renderedLimit = PAGE_SIZE;
     renderReadings();
     return;
   }
@@ -271,6 +297,54 @@ async function markVisibleAsPending() {
     await loadReadings();
   } finally {
     elements.markVisiblePendingButton.disabled = false;
+  }
+}
+
+async function openVisiblePending() {
+  if (visiblePendingUrls.length === 0) return;
+  const urls = visiblePendingUrls.slice(0, MAX_OPEN_TABS);
+  const remaining = visiblePendingUrls.length - urls.length;
+  const prompt = remaining > 0
+    ? `Se abrirán las primeras ${urls.length} páginas pendientes según el orden actual. Quedarán ${remaining} para otra vez. ¿Continuar?`
+    : `¿Abrir ${urls.length} ${urls.length === 1 ? "página pendiente" : "páginas pendientes"} en pestañas nuevas?`;
+  if (urls.length > 1 && !window.confirm(prompt)) return;
+
+  elements.openVisiblePendingButton.disabled = true;
+  let openedCount = 0;
+  try {
+    for (const url of urls) {
+      await chrome.tabs.create({ url, active: false });
+      openedCount += 1;
+    }
+    setStatus(`Abiertas ${openedCount} ${openedCount === 1 ? "página pendiente" : "páginas pendientes"} en segundo plano.`);
+  } catch (error) {
+    const message = error.message || "No se pudieron abrir todas las páginas pendientes.";
+    setStatus(openedCount > 0 ? `Se abrieron ${openedCount} páginas antes del error. ${message}` : message, true);
+  } finally {
+    elements.openVisiblePendingButton.disabled = false;
+  }
+}
+
+async function updateVisibleFavorites() {
+  if (visibleFavoriteIdsToUpdate.length === 0) return;
+  const ids = [...visibleFavoriteIdsToUpdate];
+  const favorite = visibleFavoriteTarget;
+  elements.toggleVisibleFavoritesButton.disabled = true;
+
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "set-favorites", ids, favorite });
+    if (!result?.ok) throw new Error(result?.error || "No se pudieron actualizar las favoritas.");
+    const updatedIds = new Set(result.updatedIds);
+    readings = readings.map((item) => updatedIds.has(item.id) ? { ...item, favorite } : item);
+    renderReadings();
+    setStatus(favorite
+      ? `Añadidas a favoritas: ${result.updatedCount}.`
+      : `Quitadas de favoritas: ${result.updatedCount}.`);
+  } catch (error) {
+    setStatus(error.message || "No se pudieron actualizar las favoritas.", true);
+    await loadReadings();
+  } finally {
+    elements.toggleVisibleFavoritesButton.disabled = false;
   }
 }
 
@@ -427,6 +501,7 @@ function handleFilterChange(event) {
   if (!button) return;
 
   activeFilter = button.dataset.filter;
+  renderedLimit = PAGE_SIZE;
   for (const filterButton of elements.filters.querySelectorAll("button[data-filter]")) {
     const isActive = filterButton === button;
     filterButton.classList.toggle("is-active", isActive);
@@ -436,9 +511,65 @@ function handleFilterChange(event) {
 }
 
 function handleTagFilter(event) {
-  const button = event.target.closest("button[data-tag-filter]");
+  const button = event.target.closest("button[data-tag-filter], button[data-untagged-filter]");
   if (!button) return;
-  activeTag = button.dataset.tagFilter;
+  activeUntagged = button.dataset.untaggedFilter === "true";
+  activeTag = activeUntagged ? "" : button.dataset.tagFilter;
+  renderedLimit = PAGE_SIZE;
+  renderReadings();
+}
+
+function handleSiteFilter(event) {
+  if (!event.target.closest("button[data-clear-domain-filter]")) return;
+  activeDomain = "";
+  renderedLimit = PAGE_SIZE;
+  renderReadings();
+}
+
+function handleSearchInput() {
+  renderedLimit = PAGE_SIZE;
+  renderReadings();
+}
+
+function handleKeyboardShortcuts(event) {
+  const target = event.target;
+  const isEditingText = target instanceof HTMLElement && (
+    target.isContentEditable || target.matches("input, textarea, select") || target.closest("[contenteditable='true']")
+  );
+
+  if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey && !isEditingText) {
+    event.preventDefault();
+    elements.search.focus();
+    elements.search.select();
+    return;
+  }
+  if (event.key !== "Escape") return;
+
+  if (editingId) {
+    event.preventDefault();
+    editingId = null;
+    renderReadings();
+    setStatus("Edición cancelada.");
+    return;
+  }
+  if (target === elements.search && elements.search.value) {
+    event.preventDefault();
+    elements.search.value = "";
+    handleSearchInput();
+    return;
+  }
+  if (activeDomain || activeTag || activeUntagged) {
+    event.preventDefault();
+    activeDomain = "";
+    activeTag = "";
+    activeUntagged = false;
+    renderedLimit = PAGE_SIZE;
+    renderReadings();
+  }
+}
+
+function showMoreReadings() {
+  renderedLimit += PAGE_SIZE;
   renderReadings();
 }
 
@@ -446,19 +577,32 @@ function renderReadings() {
   const query = normalizeSearchText(elements.search.value);
   const availableTags = [...new Set(readings.flatMap((item) => item.tags || []))]
     .sort((a, b) => a.localeCompare(b, "es"));
+  if (activeDomain && !readings.some((item) => hostnameFrom(item.url) === activeDomain)) activeDomain = "";
   if (activeTag && !availableTags.includes(activeTag)) activeTag = "";
-  renderTagFilters(availableTags);
-  const byStatus = readings.filter((item) =>
-    matchesActiveFilter(item) &&
-    (!activeTag || (item.tags || []).includes(activeTag))
-  );
-  const filtered = byStatus.filter((item) =>
+  if (activeUntagged && !readings.some((item) => !item.tags?.length)) activeUntagged = false;
+  renderSiteFilter();
+  const matchesSearch = (item) =>
     [item.title, item.url, item.excerpt, item.note, ...(item.tags || [])]
-      .some((value) => normalizeSearchText(value).includes(query))
-  ).sort(compareReadings);
+      .some((value) => normalizeSearchText(value).includes(query));
+  const byDomain = readings.filter((item) => !activeDomain || hostnameFrom(item.url) === activeDomain);
+  const matchingForTagCounts = byDomain.filter(matchesActiveFilter).filter(matchesSearch);
+  renderTagFilters(availableTags, matchingForTagCounts);
+  const byTag = byDomain.filter((item) => activeUntagged
+    ? !item.tags?.length
+    : !activeTag || (item.tags || []).includes(activeTag));
+  const byStatus = byTag.filter(matchesActiveFilter);
+  const matchingSearch = byTag.filter(matchesSearch);
+  const filtered = byStatus.filter(matchesSearch).sort(compareReadings);
+  renderFilterCounts(matchingSearch);
   visibleReadings = filtered;
   visiblePendingIds = filtered.filter((item) => !item.read).map((item) => item.id);
+  visiblePendingUrls = [...new Set(filtered.filter((item) => !item.read && isWebUrl(item.url)).map((item) => item.url))];
   visibleReadIds = filtered.filter((item) => item.read).map((item) => item.id);
+  const nonFavoriteIds = filtered.filter((item) => item.favorite !== true).map((item) => item.id);
+  visibleFavoriteTarget = nonFavoriteIds.length > 0;
+  visibleFavoriteIdsToUpdate = visibleFavoriteTarget
+    ? nonFavoriteIds
+    : filtered.filter((item) => item.favorite === true).map((item) => item.id);
   if (elements.markVisibleReadButton) {
     elements.markVisibleReadButton.hidden = visiblePendingIds.length === 0;
     elements.markVisibleReadButton.disabled = visiblePendingIds.length === 0;
@@ -478,13 +622,38 @@ function renderReadings() {
     elements.exportVisibleButton.hidden = visibleReadings.length === 0;
     elements.exportVisibleButton.textContent = `Exportar visibles (${visibleReadings.length})`;
   }
+  if (elements.toggleVisibleFavoritesButton) {
+    elements.toggleVisibleFavoritesButton.hidden = visibleFavoriteIdsToUpdate.length === 0;
+    elements.toggleVisibleFavoritesButton.disabled = visibleFavoriteIdsToUpdate.length === 0;
+    elements.toggleVisibleFavoritesButton.textContent = visibleFavoriteTarget
+      ? `Marcar favoritas visibles (${visibleFavoriteIdsToUpdate.length})`
+      : `Quitar de favoritas visibles (${visibleFavoriteIdsToUpdate.length})`;
+  }
   if (elements.tagVisibleForm) elements.tagVisibleForm.hidden = visibleReadings.length === 0;
   updateRemoveTagButton();
+  if (elements.openVisiblePendingButton) {
+    elements.openVisiblePendingButton.hidden = visiblePendingUrls.length === 0;
+    elements.openVisiblePendingButton.disabled = visiblePendingUrls.length === 0;
+    elements.openVisiblePendingButton.textContent = visiblePendingUrls.length > MAX_OPEN_TABS
+      ? `Abrir ${MAX_OPEN_TABS} pendientes (de ${visiblePendingUrls.length})`
+      : `Abrir pendientes (${visiblePendingUrls.length})`;
+  }
   const pendingCount = readings.filter((item) => !item.read).length;
 
   elements.count.textContent = String(pendingCount);
   elements.count.setAttribute("aria-label", `${pendingCount} lecturas pendientes`);
   elements.list.replaceChildren();
+  const renderedCount = Math.min(filtered.length, renderedLimit);
+  if (elements.resultsSummary) {
+    elements.resultsSummary.textContent = filtered.length === 0
+      ? ""
+      : `Mostrando ${renderedCount} de ${filtered.length} ${filtered.length === 1 ? "resultado" : "resultados"}`;
+  }
+  if (elements.showMoreButton) {
+    const remaining = filtered.length - renderedCount;
+    elements.showMoreButton.hidden = remaining <= 0;
+    elements.showMoreButton.textContent = `Mostrar ${Math.min(PAGE_SIZE, remaining)} más`;
+  }
 
   if (filtered.length === 0) {
     const empty = document.createElement("div");
@@ -496,12 +665,15 @@ function renderReadings() {
       title.textContent = "Tu bandeja está vacía";
       description.textContent = "Guarda una página y vuelve a ella cuando tengas tiempo.";
     } else if (byStatus.length === 0) {
-      title.textContent = activeTag
-        ? `No hay lecturas con la etiqueta «${activeTag}» en este filtro`
+      title.textContent = activeDomain
+        ? `No hay lecturas de ${activeDomain} en este filtro`
+        : activeUntagged
+        ? "No hay lecturas sin etiquetas en este filtro"
+        : activeTag ? `No hay lecturas con la etiqueta «${activeTag}» en este filtro`
         : activeFilter === "pending" ? "No tienes lecturas pendientes"
           : activeFilter === "read" ? "Aún no has marcado lecturas como leídas" : "Aún no tienes favoritas";
-      description.textContent = activeTag
-        ? "Prueba otra etiqueta o cambia el filtro de estado."
+      description.textContent = activeDomain || activeTag || activeUntagged
+        ? "Prueba con otro filtro de sitio o etiqueta, o cambia el estado."
         : "Puedes cambiar el filtro para consultar el resto de la bandeja.";
     } else {
       title.textContent = "No hay resultados";
@@ -513,7 +685,7 @@ function renderReadings() {
     return;
   }
 
-  for (const item of filtered) elements.list.append(createReadingCard(item));
+  for (const item of filtered.slice(0, renderedLimit)) elements.list.append(createReadingCard(item));
 }
 
 function matchesActiveFilter(item) {
@@ -530,28 +702,84 @@ function normalizeSearchText(value) {
     .toLocaleLowerCase("es");
 }
 
-function renderTagFilters(tags) {
-  elements.tagFilters.hidden = tags.length === 0;
+function renderFilterCounts(items) {
+  const counts = {
+    all: items.length,
+    pending: items.filter((item) => !item.read).length,
+    read: items.filter((item) => item.read).length,
+    favorite: items.filter((item) => item.favorite === true).length
+  };
+  for (const button of elements.filters.querySelectorAll("button[data-filter]")) {
+    const filter = button.dataset.filter;
+    const label = FILTER_LABELS[filter];
+    if (!label) continue;
+    button.textContent = `${label} (${counts[filter]})`;
+    button.setAttribute("aria-label", `${label}: ${counts[filter]} ${counts[filter] === 1 ? "lectura" : "lecturas"}`);
+  }
+}
+
+function renderTagFilters(tags, matchingItems) {
+  const tagCounts = new Map(tags.map((tag) => [tag, 0]));
+  let untaggedCount = 0;
+  for (const item of matchingItems) {
+    if (!item.tags?.length) {
+      untaggedCount += 1;
+      continue;
+    }
+    for (const tag of item.tags) {
+      if (tagCounts.has(tag)) tagCounts.set(tag, tagCounts.get(tag) + 1);
+    }
+  }
+  elements.tagFilters.hidden = tags.length === 0 && untaggedCount === 0;
   elements.tagFilters.replaceChildren();
-  if (tags.length === 0) return;
+  if (tags.length === 0 && untaggedCount === 0) return;
 
   const allButton = document.createElement("button");
-  allButton.className = `tag-filter-button${activeTag ? "" : " is-active"}`;
+  allButton.className = `tag-filter-button${!activeTag && !activeUntagged ? " is-active" : ""}`;
   allButton.type = "button";
   allButton.dataset.tagFilter = "";
-  allButton.setAttribute("aria-pressed", String(!activeTag));
-  allButton.textContent = "Todas las etiquetas";
+  allButton.setAttribute("aria-pressed", String(!activeTag && !activeUntagged));
+  allButton.textContent = `Todas las etiquetas (${matchingItems.length})`;
+  allButton.setAttribute("aria-label", `Todas las etiquetas: ${matchingItems.length} ${matchingItems.length === 1 ? "lectura" : "lecturas"}`);
   elements.tagFilters.append(allButton);
+
+  if (untaggedCount > 0) {
+    const untaggedButton = document.createElement("button");
+    untaggedButton.className = `tag-filter-button${activeUntagged ? " is-active" : ""}`;
+    untaggedButton.type = "button";
+    untaggedButton.dataset.untaggedFilter = "true";
+    untaggedButton.setAttribute("aria-pressed", String(activeUntagged));
+    untaggedButton.setAttribute("aria-label", `Sin etiqueta: ${untaggedCount} ${untaggedCount === 1 ? "lectura" : "lecturas"}`);
+    untaggedButton.textContent = `Sin etiqueta (${untaggedCount})`;
+    elements.tagFilters.append(untaggedButton);
+  }
 
   for (const tag of tags) {
     const button = document.createElement("button");
-    button.className = `tag-filter-button${activeTag === tag ? " is-active" : ""}`;
+    button.className = `tag-filter-button${!activeUntagged && activeTag === tag ? " is-active" : ""}`;
     button.type = "button";
     button.dataset.tagFilter = tag;
-    button.setAttribute("aria-pressed", String(activeTag === tag));
-    button.textContent = tag;
+    button.setAttribute("aria-pressed", String(!activeUntagged && activeTag === tag));
+    const count = tagCounts.get(tag) || 0;
+    button.textContent = `${tag} (${count})`;
+    button.setAttribute("aria-label", `${tag}: ${count} ${count === 1 ? "lectura" : "lecturas"}`);
     elements.tagFilters.append(button);
   }
+}
+
+function renderSiteFilter() {
+  if (!elements.siteFilter) return;
+  elements.siteFilter.hidden = !activeDomain;
+  elements.siteFilter.replaceChildren();
+  if (!activeDomain) return;
+
+  const button = document.createElement("button");
+  button.className = "tag-filter-button is-active";
+  button.type = "button";
+  button.dataset.clearDomainFilter = "true";
+  button.setAttribute("aria-label", `Quitar el filtro del sitio ${activeDomain}`);
+  button.textContent = `Sitio: ${activeDomain} ×`;
+  elements.siteFilter.append(button);
 }
 
 function compareReadings(left, right) {
@@ -568,9 +796,13 @@ function createReadingCard(item) {
 
   const meta = document.createElement("div");
   meta.className = "card-meta";
-  const domain = document.createElement("span");
-  domain.className = "domain";
+  const domain = document.createElement("button");
+  domain.className = "domain-filter";
+  domain.type = "button";
+  domain.dataset.action = "filter-domain";
+  domain.dataset.domain = hostnameFrom(item.url);
   domain.textContent = hostnameFrom(item.url);
+  domain.setAttribute("aria-label", `Filtrar por sitio ${hostnameFrom(item.url)}`);
   const date = document.createElement("time");
   const createdAt = Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : Date.now();
   date.dateTime = new Date(createdAt).toISOString();

@@ -19,7 +19,16 @@ chrome.runtime.onInstalled.addListener(() => {
       contexts: ["page"]
     });
   });
+  void refreshActionBadge();
 });
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local" || !changes[STORAGE_KEY]) return;
+  const readings = Array.isArray(changes[STORAGE_KEY].newValue) ? changes[STORAGE_KEY].newValue : [];
+  void updateActionBadge(readings).catch(() => undefined);
+});
+
+void refreshActionBadge();
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (!["save-selection", "save-page"].includes(info.menuItemId)) return;
@@ -95,6 +104,8 @@ async function handleMessage(message) {
       return addTagToReadings(message.ids, message.tag);
     case "remove-tag-from-readings":
       return removeTagFromReadings(message.ids, message.tag);
+    case "set-favorites":
+      return setFavorites(message.ids, message.favorite);
     default:
       throw new Error("La acción solicitada no está disponible.");
   }
@@ -237,6 +248,28 @@ function removeTagFromReadings(ids, value) {
       if (!selectedIds.has(item.id) || !Array.isArray(item.tags) || !item.tags.includes(tag)) return item;
       updatedIds.push(item.id);
       return { ...item, tags: item.tags.filter((itemTag) => itemTag !== tag) };
+    });
+    return {
+      changed: updatedIds.length > 0,
+      readings: next,
+      result: { updatedCount: updatedIds.length, updatedIds }
+    };
+  });
+}
+
+function setFavorites(ids, favorite) {
+  if (!Array.isArray(ids) || ids.length > MAX_READINGS || ids.some((id) => typeof id !== "string")) {
+    return Promise.reject(new Error("La selección de lecturas no es válida."));
+  }
+  if (typeof favorite !== "boolean") return Promise.reject(new Error("El estado de favoritas no es válido."));
+
+  const selectedIds = new Set(ids);
+  return withReadingMutation((readings) => {
+    const updatedIds = [];
+    const next = readings.map((item) => {
+      if (!selectedIds.has(item.id) || item.favorite === favorite) return item;
+      updatedIds.push(item.id);
+      return { ...item, favorite };
     });
     return {
       changed: updatedIds.length > 0,
@@ -423,8 +456,35 @@ function itemKey(url, excerpt) {
 }
 
 async function showBadge(text) {
-  await chrome.action.setBadgeBackgroundColor({ color: text === "!" ? "#a23d32" : "#355c45" });
-  await chrome.action.setBadgeText({ text });
+  const stored = await chrome.storage.local.get(STORAGE_KEY);
+  const readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
+  await updateActionBadge(readings, text);
+}
+
+async function refreshActionBadge() {
+  try {
+    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    const readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
+    await updateActionBadge(readings);
+  } catch {
+    // Keep the extension usable even if local storage is temporarily unavailable.
+  }
+}
+
+async function updateActionBadge(readings, feedback = "") {
+  const pendingCount = readings.filter((item) => !item.read).length;
+  const badgeText = pendingCount > 999 ? "999+" : pendingCount > 0 ? String(pendingCount) : "";
+  const feedbackTitle = feedback === "!"
+    ? "No se pudo guardar la lectura"
+    : feedback === "YA" ? "La lectura ya estaba guardada"
+      : feedback === "✓" ? "Lectura guardada" : "";
+  const countTitle = `${pendingCount} ${pendingCount === 1 ? "lectura pendiente" : "lecturas pendientes"}`;
+
+  await Promise.all([
+    chrome.action.setBadgeBackgroundColor({ color: feedback === "!" ? "#a23d32" : "#355c45" }),
+    chrome.action.setBadgeText({ text: badgeText }),
+    chrome.action.setTitle({ title: `${feedbackTitle ? `${feedbackTitle} · ` : ""}Bandeja de lectura · ${countTitle}` })
+  ]);
 }
 
 function isWebUrl(value) {

@@ -30,6 +30,7 @@
         <span class="visually-hidden">Buscar en la bandeja</span>
         <span class="search-icon" aria-hidden="true">⌕</span>
         <input id="search" type="search" placeholder="Buscar lecturas…" autocomplete="off">
+        <kbd class="search-shortcut" aria-hidden="true">/</kbd>
       </label>
 
       <div class="list-toolbar">
@@ -48,9 +49,12 @@
           </select>
         </label>
       </div>
+      <nav class="tag-filters site-filter" id="site-filter" aria-label="Filtro por sitio" hidden></nav>
       <nav class="tag-filters" id="tag-filters" aria-label="Filtrar por etiqueta" hidden></nav>
 
+      <p class="results-summary" id="results-summary" aria-live="polite"></p>
       <section class="reading-list" id="reading-list" aria-label="Lecturas guardadas"></section>
+      <button class="show-more-button" id="show-more-readings" type="button" hidden>Mostrar más lecturas</button>
       <button class="full-inbox-button" id="open-inbox" type="button">Abrir bandeja completa <span aria-hidden="true">↗</span></button>
       <footer>Se guarda en este navegador</footer>
     </main>

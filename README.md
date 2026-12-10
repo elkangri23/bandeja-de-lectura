@@ -28,7 +28,7 @@ Para instalar el ZIP, descomprímelo y carga la carpeta extraída desde `chrome:
 
 ## Copias de seguridad
 
-Abre **Ajustes** desde el popup para descargar todas las lecturas como JSON o importar una copia. En la bandeja completa también puedes exportar a JSON los resultados actuales de búsqueda y filtros. La importación fusiona las lecturas nuevas y omite las que ya existen; no reemplaza ni borra la bandeja actual. El archivo contiene direcciones, fragmentos, notas y etiquetas, así que debe tratarse como información privada.
+Abre **Ajustes** desde el popup para descargar todas las lecturas como JSON, exportarlas como Markdown o importar una copia JSON. Antes de importar, Ajustes muestra cuántas lecturas son nuevas, repetidas, favoritas y leídas; debes confirmar la fusión. En la bandeja completa también puedes exportar a JSON los resultados actuales de búsqueda y filtros. La importación conserva las lecturas existentes y omite las repetidas; no reemplaza ni borra la bandeja actual. Los archivos contienen direcciones, fragmentos, notas y etiquetas, así que deben tratarse como información privada.
 
 ## Permisos
 
@@ -58,7 +58,7 @@ Desde el icono de la extensión se guarda la URL, el título y, si hay una selec
 
 ## Estado del prototipo
 
-El prototipo ya permite guardar páginas desde el popup, el menú contextual o un atajo de teclado, guardar selecciones, añadir y quitar etiquetas individualmente o en lote, marcar favoritas, buscar sin distinguir mayúsculas ni acentos, filtrar por estado, etiqueta o favoritas, ordenar por fecha o título y recordar ese orden entre sesiones, editar lecturas, cambiar el estado leído en lote, exportar resultados filtrados, eliminar las lecturas leídas visibles en lote con opción para deshacer, y eliminar una lectura con opción para deshacer mientras el popup siga abierto. Incluye una vista completa en pestaña y copias JSON. También genera un ZIP para distribuirlo. La versión actual es `0.20.0`.
+El prototipo ya permite guardar páginas desde el popup, el menú contextual o un atajo de teclado, guardar selecciones, usar `/` para buscar y `Esc` para cerrar una edición o retirar filtros, filtrar por sitio desde el dominio de cada tarjeta, añadir y quitar etiquetas individualmente o en lote, filtrar lecturas sin etiqueta, gestionar favoritas individualmente o en lote, ver el contador de pendientes en el icono, buscar sin distinguir mayúsculas ni acentos, ver contadores de resultados y de etiquetas según búsqueda y estado, filtrar por estado, etiqueta o favoritas, ordenar por fecha o título y recordar ese orden entre sesiones, cargar lecturas en bloques para manejar bandejas grandes, editar lecturas, cambiar el estado leído en lote, abrir hasta diez páginas pendientes visibles en segundo plano, exportar en JSON o Markdown, previsualizar importaciones JSON, exportar resultados filtrados, eliminar las lecturas leídas visibles en lote con opción para deshacer, y eliminar una lectura con opción para deshacer mientras el popup siga abierto. Incluye una vista completa en pestaña y copias JSON. También genera un ZIP para distribuirlo. La versión actual es `0.31.0`.
 
 ## Alcance inicial
 

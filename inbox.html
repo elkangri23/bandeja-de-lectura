@@ -26,6 +26,7 @@
         <span class="visually-hidden">Buscar en la bandeja</span>
         <span class="search-icon" aria-hidden="true">⌕</span>
         <input id="search" type="search" placeholder="Buscar por título, dirección, fragmento o nota…" autocomplete="off">
+        <kbd class="search-shortcut" aria-hidden="true">/</kbd>
       </label>
 
       <div class="list-toolbar">
@@ -44,9 +45,12 @@
           </select>
         </label>
       </div>
+      <nav class="tag-filters site-filter" id="site-filter" aria-label="Filtro por sitio" hidden></nav>
       <nav class="tag-filters" id="tag-filters" aria-label="Filtrar por etiqueta" hidden></nav>
       <div class="bulk-actions">
+        <button class="bulk-open-button" id="open-visible-pending" type="button" hidden>Abrir pendientes visibles</button>
         <button class="bulk-export-button" id="export-visible" type="button" hidden>Exportar visibles</button>
+        <button class="bulk-favorite-button" id="toggle-visible-favorites" type="button" hidden>Marcar favoritas visibles</button>
         <button class="bulk-read-button" id="mark-visible-read" type="button" hidden>Marcar pendientes visibles</button>
         <button class="bulk-pending-button" id="mark-visible-pending" type="button" hidden>Volver a pendientes</button>
         <button class="bulk-delete-button" id="delete-visible-read" type="button" hidden>Eliminar leídas visibles</button>
@@ -60,7 +64,9 @@
         <button class="remove-visible-tag" id="remove-visible-tag" type="button" disabled>Quitar de visibles</button>
       </form>
 
+      <p class="results-summary" id="results-summary" aria-live="polite"></p>
       <section class="reading-list" id="reading-list" aria-label="Lecturas guardadas"></section>
+      <button class="show-more-button" id="show-more-readings" type="button" hidden>Mostrar más lecturas</button>
       <footer>Se guarda en este navegador · <a href="options.html">Ajustes y copias de seguridad</a></footer>
     </main>
     <script src="popup.js"></script>

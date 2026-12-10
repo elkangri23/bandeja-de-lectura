@@ -18,13 +18,22 @@
         <div class="panel-copy">
           <p class="panel-kicker">PORTABILIDAD</p>
           <h2 id="backup-title">Copia de seguridad</h2>
-          <p>Exporta la bandeja a un archivo JSON o importa una copia anterior. La importación añade lecturas nuevas y conserva las que ya tienes.</p>
+          <p>Descarga una copia JSON para restaurar o transferir la bandeja, o una versión Markdown para leerla en otras aplicaciones. La importación añade lecturas nuevas y conserva las que ya tienes.</p>
         </div>
         <div class="backup-actions">
           <button class="button primary" id="export-backup" type="button">Descargar copia</button>
+          <button class="button secondary" id="export-markdown" type="button">Exportar Markdown</button>
           <button class="button secondary" id="choose-import" type="button">Importar copia</button>
           <input id="import-file" type="file" accept=".json,application/json" hidden>
         </div>
+        <section class="import-preview" id="import-preview" aria-labelledby="import-preview-title" hidden>
+          <h3 id="import-preview-title">Resumen antes de importar</h3>
+          <p id="import-preview-summary"></p>
+          <div class="backup-actions preview-actions">
+            <button class="button primary" id="confirm-import" type="button" disabled>Importar lecturas nuevas</button>
+            <button class="button secondary" id="cancel-import" type="button">Cancelar</button>
+          </div>
+        </section>
         <p class="status" id="status" role="status" aria-live="polite"></p>
       </section>
 

@@ -28,10 +28,20 @@ body.inbox-page {
 .inbox-page .tag-filters { gap: 8px; margin-top: 10px; }
 .inbox-page .tag-filter-button { padding: 6px 11px; font-size: 11px; }
 .inbox-page .bulk-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.inbox-page .bulk-open-button { padding: 8px 12px; border: 1px solid #dce5db; border-radius: 9px; color: #fff; background: #355c45; cursor: pointer; font-size: 11px; font-weight: 650; }
+.inbox-page .bulk-open-button:hover { background: #294c37; }
+.inbox-page .bulk-open-button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.inbox-page .bulk-open-button:disabled { cursor: wait; opacity: .65; }
+.inbox-page .bulk-open-button[hidden] { display: none; }
 .inbox-page .bulk-export-button { padding: 8px 12px; border: 1px solid #dce5db; border-radius: 9px; color: #355c45; background: #fff; cursor: pointer; font-size: 11px; font-weight: 650; }
 .inbox-page .bulk-export-button:hover { background: #f1f5ef; }
 .inbox-page .bulk-export-button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
 .inbox-page .bulk-export-button[hidden] { display: none; }
+.inbox-page .bulk-favorite-button { padding: 8px 12px; border: 1px solid #eadfca; border-radius: 9px; color: #8c671c; background: #fffaf0; cursor: pointer; font-size: 11px; font-weight: 650; }
+.inbox-page .bulk-favorite-button:hover { background: #f8f0df; }
+.inbox-page .bulk-favorite-button:focus-visible { outline: 2px solid #c7a85d; outline-offset: 2px; }
+.inbox-page .bulk-favorite-button:disabled { cursor: wait; opacity: .65; }
+.inbox-page .bulk-favorite-button[hidden] { display: none; }
 .inbox-page .bulk-read-button { padding: 8px 12px; border: 1px solid #dce5db; border-radius: 9px; color: #355c45; background: #edf3ec; cursor: pointer; font-size: 11px; font-weight: 650; }
 .inbox-page .bulk-read-button:hover { background: #e2ecdf; }
 .inbox-page .bulk-read-button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
@@ -64,6 +74,8 @@ body.inbox-page {
   margin-top: 18px;
   overflow: visible;
 }
+.inbox-page .results-summary { margin-top: 14px; font-size: 11px; }
+.inbox-page .show-more-button { min-height: 40px; margin-top: 16px; font-size: 12px; }
 
 .inbox-page .reading-card { padding: 16px; }
 .inbox-page .reading-title { font-size: 15px; }
