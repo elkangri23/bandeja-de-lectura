@@ -8,6 +8,7 @@ const MAX_OPEN_TABS = 10;
 const PAGE_SIZE = 50;
 const SORT_OPTIONS = ["newest", "oldest", "title", "favorites", "site"];
 const FILTER_LABELS = { all: "Todas", pending: "Pendientes", read: "Leídas", favorite: "Favoritas" };
+const DATE_FILTERS = ["all", "today", "week", "month", "middle", "quarter", "older", "older90"];
 
 const elements = {
   count: document.querySelector("#reading-count"),
@@ -19,6 +20,7 @@ const elements = {
   filters: document.querySelector("#filters"),
   clearFiltersButton: document.querySelector("#clear-filters"),
   sort: document.querySelector("#reading-sort"),
+  dateFilter: document.querySelector("#date-filter"),
   densityToggle: document.querySelector("#density-toggle"),
   themeToggle: document.querySelector("#theme-toggle"),
   siteFilter: document.querySelector("#site-filter"),
@@ -48,6 +50,7 @@ let activeTag = "";
 let activeUntagged = false;
 let activeDomain = "";
 let activeSort = "newest";
+let activeDateFilter = "all";
 let compactMode = false;
 let darkMode = false;
 let editingId = null;
@@ -70,6 +73,7 @@ elements.search.addEventListener("input", handleSearchInput);
 elements.filters.addEventListener("click", handleFilterChange);
 elements.clearFiltersButton?.addEventListener("click", clearFilters);
 elements.sort.addEventListener("change", saveSortPreference);
+elements.dateFilter?.addEventListener("change", handleDateFilterChange);
 elements.densityToggle?.addEventListener("click", toggleCompactMode);
 elements.themeToggle?.addEventListener("click", toggleDarkMode);
 elements.siteFilter?.addEventListener("click", handleSiteFilter);
@@ -102,6 +106,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (changes[VIEW_SETTINGS_KEY]) {
     const settings = changes[VIEW_SETTINGS_KEY].newValue || {};
     activeSort = validSort(settings.sort) ? settings.sort : "newest";
+    activeDateFilter = validDateFilter(settings.dateFilter) ? settings.dateFilter : "all";
     activeFilter = validFilter(settings.filter) ? settings.filter : "all";
     activeTag = typeof settings.tag === "string" ? settings.tag : "";
     activeUntagged = settings.untagged === true;
@@ -110,6 +115,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     compactMode = settings.compact === true;
     darkMode = settings.darkMode === true;
     elements.sort.value = activeSort;
+    if (elements.dateFilter) elements.dateFilter.value = activeDateFilter;
     syncFilterButtons();
     applyCompactMode();
     applyDarkMode();
@@ -128,6 +134,7 @@ async function loadViewSettings() {
     const settings = stored[VIEW_SETTINGS_KEY] || {};
     const sort = settings.sort;
     activeSort = validSort(sort) ? sort : "newest";
+    activeDateFilter = validDateFilter(settings.dateFilter) ? settings.dateFilter : "all";
     activeFilter = validFilter(settings.filter) ? settings.filter : "all";
     activeTag = typeof settings.tag === "string" ? settings.tag : "";
     activeUntagged = settings.untagged === true;
@@ -136,6 +143,7 @@ async function loadViewSettings() {
     compactMode = settings.compact === true;
     darkMode = settings.darkMode === true;
     elements.sort.value = activeSort;
+    if (elements.dateFilter) elements.dateFilter.value = activeDateFilter;
     syncFilterButtons();
     applyCompactMode();
     applyDarkMode();
@@ -212,6 +220,30 @@ function validFilter(value) {
   return Object.hasOwn(FILTER_LABELS, value);
 }
 
+function validDateFilter(value) {
+  return DATE_FILTERS.includes(value);
+}
+
+function matchesDateFilter(item, now) {
+  if (activeDateFilter === "all") return true;
+  const createdAt = Number(item.createdAt);
+  if (!Number.isFinite(createdAt) || createdAt > now) return false;
+  if (activeDateFilter === "today") {
+    const savedDate = new Date(createdAt);
+    const currentDate = new Date(now);
+    return savedDate.getFullYear() === currentDate.getFullYear() &&
+      savedDate.getMonth() === currentDate.getMonth() &&
+      savedDate.getDate() === currentDate.getDate();
+  }
+  const age = now - createdAt;
+  if (activeDateFilter === "week") return age <= 7 * 24 * 60 * 60 * 1000;
+  if (activeDateFilter === "month") return age <= 30 * 24 * 60 * 60 * 1000;
+  if (activeDateFilter === "middle") return age > 30 * 24 * 60 * 60 * 1000 && age <= 90 * 24 * 60 * 60 * 1000;
+  if (activeDateFilter === "quarter") return age <= 90 * 24 * 60 * 60 * 1000;
+  if (activeDateFilter === "older90") return age > 90 * 24 * 60 * 60 * 1000;
+  return age > 30 * 24 * 60 * 60 * 1000;
+}
+
 async function saveFilterPreference() {
   try {
     const stored = await chrome.storage.local.get(VIEW_SETTINGS_KEY);
@@ -220,7 +252,8 @@ async function saveFilterPreference() {
       filter: activeFilter,
       tag: activeTag,
       untagged: activeUntagged,
-      domain: activeDomain
+      domain: activeDomain,
+      dateFilter: activeDateFilter
     } });
   } catch {
     setStatus("No se pudo guardar el filtro de vista.", true);
@@ -568,6 +601,11 @@ function exportVisibleReadings() {
       setStatus(`Markdown exportado con ${visibleReadings.length} ${visibleReadings.length === 1 ? "lectura visible" : "lecturas visibles"}.`);
       return;
     }
+    if (elements.exportFormat?.value === "csv") {
+      downloadTextFile(createCsvBackup(visibleReadings), "text/csv;charset=utf-8", `bandeja-de-lectura-filtrada-${date}.csv`);
+      setStatus(`CSV exportado con ${visibleReadings.length} ${visibleReadings.length === 1 ? "lectura visible" : "lecturas visibles"}.`);
+      return;
+    }
     const backup = {
       format: BACKUP_FORMAT,
       version: BACKUP_VERSION,
@@ -715,6 +753,13 @@ function handleFilterChange(event) {
   void saveFilterPreference();
 }
 
+function handleDateFilterChange() {
+  activeDateFilter = validDateFilter(elements.dateFilter.value) ? elements.dateFilter.value : "all";
+  renderedLimit = PAGE_SIZE;
+  renderReadings();
+  void saveFilterPreference();
+}
+
 function handleTagFilter(event) {
   const button = event.target.closest("button[data-tag-filter], button[data-untagged-filter]");
   if (!button) return;
@@ -743,7 +788,9 @@ function clearFilters() {
   activeTag = "";
   activeUntagged = false;
   activeDomain = "";
+  activeDateFilter = "all";
   elements.search.value = "";
+  if (elements.dateFilter) elements.dateFilter.value = activeDateFilter;
   renderedLimit = PAGE_SIZE;
   syncFilterButtons();
   renderReadings();
@@ -831,17 +878,27 @@ function handleKeyboardShortcuts(event) {
     setStatus("Edición cancelada.");
     return;
   }
+  const expandedTextButton = target instanceof HTMLElement
+    ? target.closest("button[data-action='toggle-text'][aria-expanded='true']")
+    : null;
+  if (expandedTextButton) {
+    event.preventDefault();
+    expandedTextButton.click();
+    return;
+  }
   if (target === elements.search && elements.search.value) {
     event.preventDefault();
     elements.search.value = "";
     handleSearchInput();
     return;
   }
-  if (activeDomain || activeTag || activeUntagged) {
+  if (activeDomain || activeTag || activeUntagged || activeDateFilter !== "all") {
     event.preventDefault();
     activeDomain = "";
     activeTag = "";
     activeUntagged = false;
+    activeDateFilter = "all";
+    if (elements.dateFilter) elements.dateFilter.value = activeDateFilter;
     renderedLimit = PAGE_SIZE;
     renderReadings();
     void saveFilterPreference();
@@ -868,7 +925,7 @@ function showMoreReadings() {
 function renderReadings() {
   const query = normalizeSearchText(elements.search.value);
   if (elements.clearFiltersButton) {
-    const hasFilters = Boolean(query || activeFilter !== "all" || activeTag || activeUntagged || activeDomain);
+    const hasFilters = Boolean(query || activeFilter !== "all" || activeTag || activeUntagged || activeDomain || activeDateFilter !== "all");
     elements.clearFiltersButton.hidden = !hasFilters;
   }
   const previousTag = activeTag;
@@ -887,9 +944,11 @@ function renderReadings() {
     [item.title, item.url, item.excerpt, item.note, ...(item.tags || [])]
       .some((value) => normalizeSearchText(value).includes(query));
   const byDomain = readings.filter((item) => !activeDomain || hostnameFrom(item.url) === activeDomain);
-  const matchingForTagCounts = byDomain.filter(matchesActiveFilter).filter(matchesSearch);
+  const dateFilterNow = Date.now();
+  const byDate = byDomain.filter((item) => matchesDateFilter(item, dateFilterNow));
+  const matchingForTagCounts = byDate.filter(matchesActiveFilter).filter(matchesSearch);
   renderTagFilters(availableTags, matchingForTagCounts);
-  const byTag = byDomain.filter((item) => activeUntagged
+  const byTag = byDate.filter((item) => activeUntagged
     ? !item.tags?.length
     : !activeTag || (item.tags || []).includes(activeTag));
   const byStatus = byTag.filter(matchesActiveFilter);
@@ -975,6 +1034,17 @@ function renderReadings() {
     if (readings.length === 0) {
       title.textContent = "Tu bandeja está vacía";
       description.textContent = "Guarda una página y vuelve a ella cuando tengas tiempo.";
+    } else if (byDate.length === 0) {
+      title.textContent = activeDateFilter === "today"
+        ? "No hay lecturas de hoy"
+        : activeDateFilter === "week"
+        ? "No hay lecturas de los últimos 7 días"
+        : activeDateFilter === "month" ? "No hay lecturas de los últimos 30 días"
+          : activeDateFilter === "middle" ? "No hay lecturas de hace entre 31 y 90 días"
+          : activeDateFilter === "quarter" ? "No hay lecturas de los últimos 90 días"
+            : activeDateFilter === "older90" ? "No hay lecturas anteriores a 90 días"
+              : "No hay lecturas anteriores a 30 días";
+      description.textContent = "Elige otro periodo o limpia los filtros.";
     } else if (byStatus.length === 0) {
       title.textContent = activeDomain
         ? `No hay lecturas de ${activeDomain} en este filtro`
@@ -996,7 +1066,7 @@ function renderReadings() {
     return;
   }
 
-  for (const item of filtered.slice(0, renderedLimit)) elements.list.append(createReadingCard(item));
+  for (const item of filtered.slice(0, renderedLimit)) elements.list.append(createReadingCard(item, query));
 }
 
 function matchesActiveFilter(item) {
@@ -1011,6 +1081,71 @@ function normalizeSearchText(value) {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLocaleLowerCase("es");
+}
+
+function searchMatchRanges(value, query) {
+  const needle = Array.from(normalizeSearchText(query));
+  if (needle.length === 0) return [];
+
+  const characters = [];
+  const ranges = [];
+  for (let offset = 0; offset < value.length;) {
+    const character = String.fromCodePoint(value.codePointAt(offset));
+    const end = offset + character.length;
+    const normalized = Array.from(normalizeSearchText(character));
+    if (normalized.length === 0 && /[\u0300-\u036f]/u.test(character) && ranges.length > 0) {
+      ranges[ranges.length - 1].end = end;
+    } else {
+      for (const normalizedCharacter of normalized) {
+        characters.push(normalizedCharacter);
+        ranges.push({ start: offset, end });
+      }
+    }
+    offset = end;
+  }
+
+  const matches = [];
+  let lastEnd = 0;
+  for (let index = 0; index <= characters.length - needle.length;) {
+    let matchesNeedle = true;
+    for (let part = 0; part < needle.length; part += 1) {
+      if (characters[index + part] !== needle[part]) {
+        matchesNeedle = false;
+        break;
+      }
+    }
+    if (matchesNeedle) {
+      const start = ranges[index].start;
+      const end = ranges[index + needle.length - 1].end;
+      if (start >= lastEnd) {
+        matches.push({ start, end });
+        lastEnd = end;
+        index += needle.length;
+        continue;
+      }
+    }
+    index += 1;
+  }
+  return matches;
+}
+
+function appendHighlightedText(element, value, query) {
+  const matches = searchMatchRanges(value, query);
+  if (matches.length === 0) {
+    element.append(document.createTextNode(value));
+    return;
+  }
+
+  let offset = 0;
+  for (const match of matches) {
+    element.append(document.createTextNode(value.slice(offset, match.start)));
+    const highlight = document.createElement("mark");
+    highlight.className = "search-match";
+    highlight.textContent = value.slice(match.start, match.end);
+    element.append(highlight);
+    offset = match.end;
+  }
+  element.append(document.createTextNode(value.slice(offset)));
 }
 
 function renderFilterCounts(items) {
@@ -1111,7 +1246,7 @@ function compareReadings(left, right) {
   return activeSort === "oldest" ? difference : -difference;
 }
 
-function createReadingCard(item) {
+function createReadingCard(item, query) {
   const card = document.createElement("article");
   card.className = `reading-card${item.read ? " is-read" : ""}`;
 
@@ -1128,6 +1263,9 @@ function createReadingCard(item) {
   const createdAt = Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : Date.now();
   date.dateTime = new Date(createdAt).toISOString();
   date.textContent = formatDate(createdAt);
+  const fullDate = formatFullDate(createdAt);
+  date.title = fullDate;
+  date.setAttribute("aria-label", `Guardada el ${fullDate}`);
   meta.append(domain, date);
 
   const title = document.createElement("a");
@@ -1136,14 +1274,14 @@ function createReadingCard(item) {
   if (!isWebUrl(item.url)) title.setAttribute("aria-disabled", "true");
   title.target = "_blank";
   title.rel = "noopener noreferrer";
-  title.textContent = item.title || item.url;
+  appendHighlightedText(title, item.title || item.url, query);
 
   card.append(meta, title);
   if (item.excerpt) {
-    appendExpandableText(card, item, "excerpt", item.excerpt);
+    appendExpandableText(card, item, "excerpt", item.excerpt, query);
   }
   if (item.note) {
-    appendExpandableText(card, item, "note", item.note);
+    appendExpandableText(card, item, "note", item.note, query);
   }
   if (item.tags?.length) {
     const tags = document.createElement("div");
@@ -1154,7 +1292,7 @@ function createReadingCard(item) {
       tagButton.type = "button";
       tagButton.dataset.action = "filter-tag";
       tagButton.dataset.tag = tag;
-      tagButton.textContent = tag;
+      appendHighlightedText(tagButton, tag, query);
       tagButton.setAttribute("aria-label", `Filtrar por etiqueta ${tag}`);
       tags.append(tagButton);
     }
@@ -1201,7 +1339,7 @@ function createReadingCard(item) {
   return card;
 }
 
-function appendExpandableText(card, item, textKind, value) {
+function appendExpandableText(card, item, textKind, value, query) {
   const key = `${item.id}:${textKind}`;
   const expanded = expandedReadingTexts.has(key);
   const paragraph = document.createElement("p");
@@ -1210,9 +1348,10 @@ function appendExpandableText(card, item, textKind, value) {
   if (textKind === "note") {
     const label = document.createElement("strong");
     label.textContent = "Nota · ";
-    paragraph.append(label, document.createTextNode(value));
+    paragraph.append(label);
+    appendHighlightedText(paragraph, value, query);
   } else {
-    paragraph.textContent = value;
+    appendHighlightedText(paragraph, value, query);
   }
   paragraph.classList.toggle("is-expanded", expanded);
   card.append(paragraph);
@@ -1348,6 +1487,16 @@ function isWebUrl(value) {
 
 function formatDate(timestamp) {
   return new Intl.DateTimeFormat("es", { day: "numeric", month: "short" }).format(new Date(timestamp));
+}
+
+function formatFullDate(timestamp) {
+  return new Intl.DateTimeFormat("es", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  }).format(new Date(timestamp));
 }
 
 function setStatus(message, isError = false, undoItems = []) {

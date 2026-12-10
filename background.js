@@ -1,8 +1,8 @@
+importScripts("storage-limits.js");
+
 const STORAGE_KEY = "readings";
 const MAX_EXCERPT_LENGTH = 500;
 const MAX_NOTE_LENGTH = 2000;
-const MAX_READINGS = 5000;
-const MAX_STORAGE_BYTES = 8 * 1024 * 1024;
 
 let mutationQueue = Promise.resolve();
 

@@ -146,6 +146,7 @@ h1 { margin: 0; font-size: 25px; letter-spacing: -.04em; }
 .domain-filter:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
 .reading-title { display: block; margin-top: 6px; color: #29372d; font-size: 13px; font-weight: 650; line-height: 1.35; text-decoration: none; }
 .reading-title:hover { color: #355c45; text-decoration: underline; }
+.search-match { padding: 0 1px; border-radius: 2px; color: #473b16; background: #ffe9a3; }
 .excerpt { display: -webkit-box; margin: 7px 0 0; overflow: hidden; color: #68716a; font-size: 11px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .note-preview { display: -webkit-box; margin: 7px 0 0; overflow: hidden; color: #566a5a; font-size: 11px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .excerpt.is-expanded, .note-preview.is-expanded { display: block; overflow: visible; -webkit-line-clamp: unset; }
@@ -182,6 +183,13 @@ footer { margin-top: 12px; color: #929991; font-size: 10px; text-align: center; 
 .full-inbox-button { display: block; margin: 11px auto 0; padding: 3px 4px; border: 0; color: #526e59; background: transparent; cursor: pointer; font-size: 11px; font-weight: 650; }
 .full-inbox-button:hover { text-decoration: underline; }
 .full-inbox-button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.shortcut-help { margin: 10px auto 0; color: #788279; font-size: 10px; }
+.shortcut-help summary { width: fit-content; margin: 0 auto; cursor: pointer; }
+.shortcut-help summary:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.shortcut-help ul { display: grid; gap: 7px; max-width: 360px; margin: 9px auto 0; padding: 0; list-style: none; }
+.shortcut-help li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.shortcut-help li span:last-child { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; }
+.shortcut-help kbd { padding: 2px 5px; border: 1px solid #dfe5dc; border-radius: 4px; color: #526e59; background: #f7f8f5; font: inherit; white-space: nowrap; }
 .theme-button { display: grid; width: 32px; height: 32px; place-items: center; border: 1px solid #dfe5dc; border-radius: 50%; color: #536457; background: #fff; cursor: pointer; font-size: 16px; }
 .theme-button:hover { color: #294c37; background: #edf2eb; }
 .theme-button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
@@ -221,6 +229,8 @@ body.is-dark .undo-button,
 body.is-dark .text-button,
 body.is-dark .edit-save,
 body.is-dark .full-inbox-button { color: #b8d2ba; }
+body.is-dark .shortcut-help { color: #9da99e; }
+body.is-dark .shortcut-help kbd { border-color: #39443b; color: #c4d6c6; background: #232b25; }
 body.is-dark .status[data-error="true"],
 body.is-dark .text-button.delete { color: #e7b5ae; }
 body.is-dark .text-button.favorite { color: #d7b76e; }
@@ -230,6 +240,7 @@ body.is-dark .search-shortcut,
 body.is-dark .tag-chip { border-color: #3a473c; color: #bfd0c0; background: #2a342c; }
 body.is-dark .reading-title,
 body.is-dark .empty-state strong { color: #e4ebe4; }
+body.is-dark .search-match { color: #f3e8c1; background: #65562a; }
 body.is-dark .excerpt,
 body.is-dark .note-preview,
 body.is-dark .edit-field { color: #bac5bb; }

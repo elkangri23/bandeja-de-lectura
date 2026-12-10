@@ -34,6 +34,34 @@ function createMarkdownBackup(readings) {
   return `${lines.join("\n")}\n`;
 }
 
+function createCsvBackup(readings) {
+  const headers = ["Título", "URL", "Fragmento", "Nota", "Etiquetas", "Favorita", "Leída", "Fecha de guardado"];
+  const rows = readings.map((item) => {
+    const timestamp = Number(item.createdAt);
+    const date = Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15
+      ? new Date(timestamp).toISOString()
+      : "";
+    return [
+      item.title || item.url,
+      item.url,
+      item.excerpt || "",
+      item.note || "",
+      Array.isArray(item.tags) ? item.tags.join(", ") : "",
+      item.favorite ? "Sí" : "No",
+      item.read ? "Sí" : "No",
+      date
+    ];
+  });
+  const csv = [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
+  return `\uFEFF${csv}\r\n`;
+}
+
+function csvCell(value) {
+  let text = String(value ?? "");
+  if (/^[\t\r\n ]*[=+\-@]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
 function markdownSection(readings) {
   if (readings.length === 0) return ["_No hay lecturas en esta sección._"];
 

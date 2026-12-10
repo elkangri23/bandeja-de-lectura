@@ -1,0 +1,2 @@
+const MAX_READINGS = 5000;
+const MAX_STORAGE_BYTES = 8 * 1024 * 1024;

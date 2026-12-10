@@ -51,6 +51,19 @@
             <option value="site">Sitio A–Z</option>
           </select>
         </label>
+        <label class="sort-control">
+          <span class="visually-hidden">Filtrar por antigüedad</span>
+          <select id="date-filter" aria-label="Filtrar por antigüedad">
+            <option value="all">Cualquier fecha</option>
+            <option value="today">Hoy</option>
+            <option value="week">Últimos 7 días</option>
+            <option value="month">Últimos 30 días</option>
+            <option value="middle">Entre 31 y 90 días</option>
+            <option value="quarter">Últimos 90 días</option>
+            <option value="older">Hace más de 30 días</option>
+            <option value="older90">Hace más de 90 días</option>
+          </select>
+        </label>
         <button class="clear-filters-button" id="clear-filters" type="button" hidden>Limpiar filtros</button>
       </div>
       <nav class="tag-filters site-filter" id="site-filter" aria-label="Filtro por sitio" hidden></nav>
@@ -60,6 +73,17 @@
       <section class="reading-list" id="reading-list" aria-label="Lecturas guardadas"></section>
       <button class="show-more-button" id="show-more-readings" type="button" hidden>Mostrar más lecturas</button>
       <button class="full-inbox-button" id="open-inbox" type="button">Abrir bandeja completa <span aria-hidden="true">↗</span></button>
+      <details class="shortcut-help">
+        <summary>Atajos de teclado</summary>
+        <ul>
+          <li><span>Buscar</span><span><kbd>/</kbd> o <kbd>Ctrl+F</kbd>/<kbd>⌘F</kbd></span></li>
+          <li><span>Abrir primer resultado</span><kbd>Enter</kbd></li>
+          <li><span>Guardar página actual</span><kbd>Ctrl+S</kbd>/<kbd>⌘S</kbd></li>
+          <li><span>Guardar edición</span><kbd>Ctrl+Enter</kbd>/<kbd>⌘Enter</kbd></li>
+          <li><span>Deshacer eliminación</span><kbd>Ctrl+Z</kbd>/<kbd>⌘Z</kbd></li>
+          <li><span>Cancelar o contraer</span><kbd>Esc</kbd></li>
+        </ul>
+      </details>
       <footer>Se guarda en este navegador</footer>
     </main>
     <script src="export-utils.js"></script>

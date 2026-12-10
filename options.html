@@ -9,22 +9,49 @@
   <body>
     <main class="page">
       <header class="page-header">
-        <p class="eyebrow">BANDEJA DE LECTURA</p>
-        <h1>Ajustes</h1>
-        <p class="intro">Gestiona una copia de tus lecturas guardadas en este navegador.</p>
+        <div class="page-title">
+          <p class="eyebrow">BANDEJA DE LECTURA</p>
+          <h1>Ajustes</h1>
+          <p class="intro">Gestiona una copia de tus lecturas guardadas en este navegador.</p>
+        </div>
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Activar tema oscuro" title="Activar tema oscuro">◐</button>
       </header>
+
+      <section class="panel storage-panel" aria-labelledby="storage-title">
+        <div class="panel-copy">
+          <p class="panel-kicker">ALMACENAMIENTO</p>
+          <h2 id="storage-title">Resumen de la bandeja</h2>
+          <p>Uso local de las lecturas guardadas en este navegador.</p>
+        </div>
+        <dl class="storage-stats" aria-live="polite">
+          <div><dt>Lecturas</dt><dd id="total-count">—</dd></div>
+          <div><dt>Pendientes</dt><dd id="pending-count">—</dd></div>
+          <div><dt>Leídas</dt><dd id="read-count">—</dd></div>
+          <div><dt>Favoritas</dt><dd id="favorite-count">—</dd></div>
+          <div><dt>Espacio</dt><dd id="storage-size">Calculando…</dd></div>
+        </dl>
+        <div class="storage-usage" id="storage-usage" data-level="normal">
+          <div class="storage-usage-heading">
+            <span>Espacio de guardado de la extensión</span>
+            <strong id="storage-percent">—</strong>
+          </div>
+          <progress id="storage-progress" max="100" value="0" aria-label="Espacio de guardado utilizado"></progress>
+          <p id="storage-usage-note">Calculando el espacio disponible…</p>
+        </div>
+      </section>
 
       <section class="panel" aria-labelledby="backup-title">
         <div class="panel-copy">
           <p class="panel-kicker">PORTABILIDAD</p>
           <h2 id="backup-title">Copia de seguridad</h2>
-          <p>Descarga una copia JSON para restaurar o transferir la bandeja, o una versión Markdown para leerla en otras aplicaciones. La importación añade lecturas nuevas y conserva las que ya tienes.</p>
+          <p>Descarga una copia JSON para restaurar o transferir la bandeja, una versión Markdown para leerla en otras aplicaciones o un CSV para abrirlo en una hoja de cálculo. Puedes importar copias JSON o CSV; la fusión añade lecturas nuevas y conserva las que ya tienes.</p>
         </div>
         <div class="backup-actions">
           <button class="button primary" id="export-backup" type="button">Descargar copia</button>
           <button class="button secondary" id="export-markdown" type="button">Exportar Markdown</button>
+          <button class="button secondary" id="export-csv" type="button">Exportar CSV</button>
           <button class="button secondary" id="choose-import" type="button">Importar copia</button>
-          <input id="import-file" type="file" accept=".json,application/json" hidden>
+          <input id="import-file" type="file" accept=".json,.csv,application/json,text/csv" hidden>
         </div>
         <section class="import-preview" id="import-preview" aria-labelledby="import-preview-title" hidden>
           <h3 id="import-preview-title">Resumen antes de importar</h3>
@@ -42,8 +69,9 @@
         <p><strong>Privado y local.</strong> La bandeja no se envía a ningún servidor. El archivo de copia puede contener las direcciones y los fragmentos que guardaste; consérvalo en un lugar privado.</p>
       </section>
 
-      <footer>Formato de copia: JSON · Versión 1</footer>
+      <footer>Formato de copia: JSON · Versión 1 · El espacio de guardado está reservado para mantener margen en el almacenamiento local.</footer>
     </main>
+    <script src="storage-limits.js"></script>
     <script src="export-utils.js"></script>
     <script src="options.js"></script>
   </body>

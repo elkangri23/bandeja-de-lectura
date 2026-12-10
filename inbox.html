@@ -47,6 +47,19 @@
             <option value="site">Sitio A–Z</option>
           </select>
         </label>
+        <label class="sort-control">
+          <span class="visually-hidden">Filtrar por antigüedad</span>
+          <select id="date-filter" aria-label="Filtrar por antigüedad">
+            <option value="all">Cualquier fecha</option>
+            <option value="today">Hoy</option>
+            <option value="week">Últimos 7 días</option>
+            <option value="month">Últimos 30 días</option>
+            <option value="middle">Entre 31 y 90 días</option>
+            <option value="quarter">Últimos 90 días</option>
+            <option value="older">Hace más de 30 días</option>
+            <option value="older90">Hace más de 90 días</option>
+          </select>
+        </label>
         <button class="density-toggle" id="density-toggle" type="button" aria-pressed="false">Vista compacta</button>
         <button class="clear-filters-button" id="clear-filters" type="button" hidden>Limpiar filtros</button>
       </div>
@@ -61,6 +74,7 @@
           <select id="export-format" aria-label="Formato de exportación">
             <option value="json">JSON</option>
             <option value="markdown">Markdown</option>
+            <option value="csv">CSV</option>
           </select>
         </label>
         <button class="bulk-export-button" id="export-visible" type="button" hidden>Exportar visibles</button>
@@ -81,6 +95,18 @@
       <p class="results-summary" id="results-summary" aria-live="polite"></p>
       <section class="reading-list" id="reading-list" aria-label="Lecturas guardadas"></section>
       <button class="show-more-button" id="show-more-readings" type="button" hidden>Mostrar más lecturas</button>
+      <details class="shortcut-help">
+        <summary>Atajos de teclado</summary>
+        <ul>
+          <li><span>Buscar</span><span><kbd>/</kbd> o <kbd>Ctrl+F</kbd>/<kbd>⌘F</kbd></span></li>
+          <li><span>Abrir primer resultado</span><kbd>Enter</kbd></li>
+          <li><span>Siguiente pendiente</span><kbd>N</kbd></li>
+          <li><span>Pendiente anterior</span><kbd>Mayús+N</kbd></li>
+          <li><span>Guardar edición</span><kbd>Ctrl+Enter</kbd>/<kbd>⌘Enter</kbd></li>
+          <li><span>Deshacer eliminación</span><kbd>Ctrl+Z</kbd>/<kbd>⌘Z</kbd></li>
+          <li><span>Cancelar o contraer</span><kbd>Esc</kbd></li>
+        </ul>
+      </details>
       <footer>Se guarda en este navegador · <a href="options.html">Ajustes y copias de seguridad</a></footer>
     </main>
     <script src="export-utils.js"></script>

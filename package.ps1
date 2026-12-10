@@ -6,6 +6,7 @@ $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 
 $fileNames = @(
   "manifest.json",
+  "storage-limits.js",
   "export-utils.js",
   "background.js",
   "popup.html",
