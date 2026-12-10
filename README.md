@@ -2,7 +2,7 @@
 
 ## De qué va
 
-Una extensión de navegador para guardar páginas y fragmentos seleccionados en una bandeja local de lecturas pendientes. Permite añadir notas personales, buscar y filtrar elementos, editar sus datos, abrirlos, marcarlos como leídos y eliminarlos.
+Una extensión de navegador para guardar páginas y fragmentos seleccionados en una bandeja local de lecturas pendientes. Permite añadir notas y etiquetas personales, buscar y filtrar elementos, editar sus datos, abrirlos, marcarlos como leídos y eliminarlos.
 
 Los datos se guardan en el almacenamiento local del navegador. No hay cuenta ni sincronización entre dispositivos.
 
@@ -18,6 +18,8 @@ Los datos se guardan en el almacenamiento local del navegador. No hay cuenta ni 
 
 No hace falta instalar dependencias ni compilar el proyecto.
 
+Desde el popup puedes abrir la bandeja completa en una pestaña para buscar, filtrar y gestionar lecturas con más espacio.
+
 ## Crear un paquete ZIP
 
 En PowerShell, ejecuta `./package.ps1`. El archivo se crea en `dist/` con la versión indicada en `manifest.json`; incluye solo los archivos de la extensión y el README, sin `.git`.
@@ -26,7 +28,7 @@ Para instalar el ZIP, descomprímelo y carga la carpeta extraída desde `chrome:
 
 ## Copias de seguridad
 
-Abre **Ajustes** desde el popup para descargar las lecturas como JSON o importar una copia. La importación fusiona las lecturas nuevas y omite las que ya existen; no reemplaza ni borra la bandeja actual. El archivo contiene las direcciones y los fragmentos guardados, así que debe tratarse como información privada.
+Abre **Ajustes** desde el popup para descargar todas las lecturas como JSON o importar una copia. En la bandeja completa también puedes exportar a JSON los resultados actuales de búsqueda y filtros. La importación fusiona las lecturas nuevas y omite las que ya existen; no reemplaza ni borra la bandeja actual. El archivo contiene direcciones, fragmentos, notas y etiquetas, así que debe tratarse como información privada.
 
 ## Permisos
 
@@ -56,7 +58,7 @@ Desde el icono de la extensión se guarda la URL, el título y, si hay una selec
 
 ## Estado del prototipo
 
-El prototipo ya permite guardar páginas desde el popup, el menú contextual o un atajo de teclado, guardar selecciones, añadir notas personales, buscar, filtrar por estado, editar lecturas, marcarlas como leídas, eliminarlas y deshacer la última eliminación mientras el popup siga abierto. También permite mover la bandeja mediante copias JSON y generar un ZIP para distribuirla. La versión actual es `0.7.0`.
+El prototipo ya permite guardar páginas desde el popup, el menú contextual o un atajo de teclado, guardar selecciones, añadir y quitar etiquetas individualmente o en lote, marcar favoritas, buscar sin distinguir mayúsculas ni acentos, filtrar por estado, etiqueta o favoritas, ordenar por fecha o título y recordar ese orden entre sesiones, editar lecturas, cambiar el estado leído en lote, exportar resultados filtrados, eliminar las lecturas leídas visibles en lote con opción para deshacer, y eliminar una lectura con opción para deshacer mientras el popup siga abierto. Incluye una vista completa en pestaña y copias JSON. También genera un ZIP para distribuirlo. La versión actual es `0.20.0`.
 
 ## Alcance inicial
 

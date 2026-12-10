@@ -1,5 +1,10 @@
 const STORAGE_KEY = "readings";
 const MAX_EXCERPT_LENGTH = 500;
+const MAX_NOTE_LENGTH = 2000;
+const MAX_READINGS = 5000;
+const MAX_STORAGE_BYTES = 8 * 1024 * 1024;
+
+let mutationQueue = Promise.resolve();
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
@@ -27,11 +32,10 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     return;
   }
 
-  const fallbackTitle = hostnameFrom(url) || "Página guardada";
   try {
     const result = await saveReading({
       url,
-      title: tab?.title?.trim() || fallbackTitle,
+      title: tab?.title?.trim() || hostnameFrom(url) || "Página guardada",
       excerpt
     });
     await showBadge(result.duplicate ? "YA" : "✓");
@@ -54,14 +58,47 @@ chrome.commands.onCommand.addListener(async (command) => {
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message?.type !== "save-current-page") return;
+  if (!message || typeof message.type !== "string") return;
 
-  saveCurrentTab(message.tabId)
+  handleMessage(message)
     .then((result) => sendResponse({ ok: true, ...result }))
-    .catch((error) => sendResponse({ ok: false, error: error.message }));
+    .catch((error) => sendResponse({ ok: false, error: error.message || "No se pudo actualizar la bandeja." }));
 
   return true;
 });
+
+async function handleMessage(message) {
+  switch (message.type) {
+    case "save-current-page":
+      return saveCurrentTab(message.tabId);
+    case "toggle-reading":
+      return toggleReading(message.id);
+    case "toggle-favorite":
+      return toggleFavorite(message.id);
+    case "delete-reading":
+      return deleteReading(message.id);
+    case "restore-reading":
+      return restoreReading(message.reading);
+    case "update-reading":
+      return updateReading(message.id, message.changes);
+    case "import-readings":
+      return importReadings(message.readings);
+    case "mark-readings":
+      return markReadings(message.ids, true);
+    case "mark-pending-readings":
+      return markReadings(message.ids, false);
+    case "delete-readings":
+      return deleteReadings(message.ids);
+    case "restore-readings":
+      return restoreReadings(message.readings);
+    case "add-tag-to-readings":
+      return addTagToReadings(message.ids, message.tag);
+    case "remove-tag-from-readings":
+      return removeTagFromReadings(message.ids, message.tag);
+    default:
+      throw new Error("La acción solicitada no está disponible.");
+  }
+}
 
 async function saveCurrentTab(tabId) {
   const tab = await chrome.tabs.get(tabId);
@@ -73,25 +110,316 @@ async function saveCurrentTab(tabId) {
   });
 }
 
-async function saveReading({ url, title, excerpt }) {
-  const stored = await chrome.storage.local.get(STORAGE_KEY);
-  const readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
-  const duplicate = readings.find((item) => item.url === url && item.excerpt === excerpt);
+function saveReading({ url, title, excerpt }) {
+  return withReadingMutation((readings) => {
+    const duplicate = readings.find((item) => item.url === url && item.excerpt === excerpt);
+    if (duplicate) return { changed: false, result: { duplicate: true, reading: duplicate } };
 
-  if (duplicate) return { duplicate: true, reading: duplicate };
+    const reading = {
+      id: crypto.randomUUID(),
+      url,
+      title: String(title || hostnameFrom(url) || "Página guardada").slice(0, 500),
+      excerpt: String(excerpt || "").slice(0, MAX_EXCERPT_LENGTH),
+      note: "",
+      tags: [],
+      favorite: false,
+      createdAt: Date.now(),
+      read: false
+    };
+    const next = [reading, ...readings];
+    assertStorageLimits(next);
+    return { changed: true, readings: next, result: { duplicate: false, reading } };
+  });
+}
 
-  const reading = {
-    id: crypto.randomUUID(),
-    url,
-    title,
-    excerpt,
-    note: "",
-    createdAt: Date.now(),
-    read: false
+function toggleReading(id) {
+  return withReadingMutation((readings) => {
+    const current = readings.find((item) => item.id === id);
+    if (!current) throw new Error("No se encontró esa lectura.");
+    const reading = { ...current, read: !current.read };
+    return {
+      changed: true,
+      readings: readings.map((item) => item.id === id ? reading : item),
+      result: { reading }
+    };
+  });
+}
+
+function toggleFavorite(id) {
+  return withReadingMutation((readings) => {
+    const current = readings.find((item) => item.id === id);
+    if (!current) throw new Error("No se encontró esa lectura.");
+    const reading = { ...current, favorite: !current.favorite };
+    return {
+      changed: true,
+      readings: readings.map((item) => item.id === id ? reading : item),
+      result: { reading }
+    };
+  });
+}
+
+function markReadings(ids, readState) {
+  if (!Array.isArray(ids) || ids.length > MAX_READINGS || ids.some((id) => typeof id !== "string")) {
+    return Promise.reject(new Error("La selección de lecturas no es válida."));
+  }
+  const selectedIds = new Set(ids);
+  return withReadingMutation((readings) => {
+    let updatedCount = 0;
+    const next = readings.map((item) => {
+      if (item.read !== readState && selectedIds.has(item.id)) {
+        updatedCount += 1;
+        return { ...item, read: readState };
+      }
+      return item;
+    });
+    return {
+      changed: updatedCount > 0,
+      readings: next,
+      result: { updatedCount }
+    };
+  });
+}
+
+function addTagToReadings(ids, value) {
+  if (!Array.isArray(ids) || ids.length > MAX_READINGS || ids.some((id) => typeof id !== "string")) {
+    return Promise.reject(new Error("La selección de lecturas no es válida."));
+  }
+  if (typeof value !== "string") return Promise.reject(new Error("La etiqueta no es válida."));
+  const tag = value.trim().toLocaleLowerCase("es");
+  if (!tag || tag.length > 32 || tag.includes(",")) {
+    return Promise.reject(new Error("La etiqueta debe tener entre 1 y 32 caracteres y no contener comas."));
+  }
+
+  const selectedIds = new Set(ids);
+  return withReadingMutation((readings) => {
+    let updatedCount = 0;
+    let alreadyTaggedCount = 0;
+    let skippedCount = 0;
+    const updatedIds = [];
+    const next = readings.map((item) => {
+      if (!selectedIds.has(item.id)) return item;
+      const tags = Array.isArray(item.tags) ? item.tags : [];
+      if (tags.includes(tag)) {
+        alreadyTaggedCount += 1;
+        return item;
+      }
+      if (tags.length >= 10) {
+        skippedCount += 1;
+        return item;
+      }
+      updatedCount += 1;
+      updatedIds.push(item.id);
+      return { ...item, tags: [...tags, tag] };
+    });
+    if (updatedCount > 0) assertStorageLimits(next);
+    return {
+      changed: updatedCount > 0,
+      readings: next,
+      result: { updatedCount, alreadyTaggedCount, skippedCount, updatedIds }
+    };
+  });
+}
+
+function removeTagFromReadings(ids, value) {
+  if (!Array.isArray(ids) || ids.length > MAX_READINGS || ids.some((id) => typeof id !== "string")) {
+    return Promise.reject(new Error("La selección de lecturas no es válida."));
+  }
+  if (typeof value !== "string") return Promise.reject(new Error("La etiqueta no es válida."));
+  const tag = value.trim().toLocaleLowerCase("es");
+  if (!tag || tag.length > 32) {
+    return Promise.reject(new Error("La etiqueta debe tener entre 1 y 32 caracteres."));
+  }
+
+  const selectedIds = new Set(ids);
+  return withReadingMutation((readings) => {
+    const updatedIds = [];
+    const next = readings.map((item) => {
+      if (!selectedIds.has(item.id) || !Array.isArray(item.tags) || !item.tags.includes(tag)) return item;
+      updatedIds.push(item.id);
+      return { ...item, tags: item.tags.filter((itemTag) => itemTag !== tag) };
+    });
+    return {
+      changed: updatedIds.length > 0,
+      readings: next,
+      result: { updatedCount: updatedIds.length, updatedIds }
+    };
+  });
+}
+
+function deleteReadings(ids) {
+  if (!Array.isArray(ids) || ids.length > MAX_READINGS || ids.some((id) => typeof id !== "string")) {
+    return Promise.reject(new Error("La selección de lecturas no es válida."));
+  }
+  const selectedIds = new Set(ids);
+  return withReadingMutation((readings) => {
+    const deleted = readings.filter((item) => selectedIds.has(item.id));
+    return {
+      changed: deleted.length > 0,
+      readings: readings.filter((item) => !selectedIds.has(item.id)),
+      result: { deleted }
+    };
+  });
+}
+
+function restoreReadings(values) {
+  if (!Array.isArray(values) || values.length === 0 || values.length > MAX_READINGS) {
+    return Promise.reject(new Error("No se pudieron restaurar esas lecturas."));
+  }
+  const restored = values.map((value) => normalizeReading(value));
+  if (restored.some((item) => item === null)) {
+    return Promise.reject(new Error("No se pudieron restaurar esas lecturas."));
+  }
+
+  return withReadingMutation((readings) => {
+    const knownIds = new Set(readings.map((item) => item.id));
+    const knownItems = new Set(readings.map((item) => itemKey(item.url, item.excerpt)));
+    for (const item of restored) {
+      const key = itemKey(item.url, item.excerpt);
+      if (knownIds.has(item.id) || knownItems.has(key)) {
+        throw new Error("No se pudieron restaurar todas: alguna ya está en la bandeja.");
+      }
+      knownIds.add(item.id);
+      knownItems.add(key);
+    }
+    const next = [...restored, ...readings].sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
+    assertStorageLimits(next);
+    return { changed: true, readings: next, result: { readings: restored } };
+  });
+}
+
+function deleteReading(id) {
+  return withReadingMutation((readings) => {
+    const deleted = readings.find((item) => item.id === id);
+    if (!deleted) throw new Error("No se encontró esa lectura.");
+    return {
+      changed: true,
+      readings: readings.filter((item) => item.id !== id),
+      result: { deleted }
+    };
+  });
+}
+
+function restoreReading(value) {
+  return withReadingMutation((readings) => {
+    const reading = normalizeReading(value);
+    if (!reading) throw new Error("No se pudo restaurar esa lectura.");
+    if (readings.some((item) => item.url === reading.url && item.excerpt === reading.excerpt)) {
+      throw new Error("Esa lectura ya está en la bandeja.");
+    }
+    if (readings.some((item) => item.id === reading.id)) reading.id = crypto.randomUUID();
+    const next = [reading, ...readings];
+    assertStorageLimits(next);
+    return { changed: true, readings: next, result: { reading } };
+  });
+}
+
+function updateReading(id, changes) {
+  return withReadingMutation((readings) => {
+    const current = readings.find((item) => item.id === id);
+    if (!current) throw new Error("No se encontró esa lectura.");
+    const reading = normalizeReading({ ...current, ...changes, id: current.id, createdAt: current.createdAt, read: current.read });
+    if (!reading) throw new Error("Revisa el título, la dirección y el texto de la lectura.");
+    if (readings.some((item) => item.id !== id && item.url === reading.url && item.excerpt === reading.excerpt)) {
+      throw new Error("Ya existe otra lectura con esa dirección y fragmento.");
+    }
+    return {
+      changed: true,
+      readings: readings.map((item) => item.id === id ? reading : item),
+      result: { reading }
+    };
+  });
+}
+
+function importReadings(values) {
+  if (!Array.isArray(values)) return Promise.reject(new Error("La copia no contiene una lista de lecturas válida."));
+  if (values.length > MAX_READINGS) return Promise.reject(new Error(`La copia supera el límite de ${MAX_READINGS} lecturas.`));
+
+  const imported = values.map((value) => normalizeReading(value, true));
+  if (imported.some((item) => item === null)) {
+    return Promise.reject(new Error("La copia contiene una lectura con datos no válidos; no se ha importado nada."));
+  }
+
+  return withReadingMutation((readings) => {
+    const knownItems = new Set(readings.map((item) => itemKey(item.url, item.excerpt)));
+    const additions = imported.filter((item) => {
+      const key = itemKey(item.url, item.excerpt);
+      if (knownItems.has(key)) return false;
+      knownItems.add(key);
+      return true;
+    });
+    const next = [...additions, ...readings].sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
+    assertStorageLimits(next);
+    return {
+      changed: additions.length > 0,
+      readings: next,
+      result: { addedCount: additions.length, duplicateCount: imported.length - additions.length }
+    };
+  });
+}
+
+function withReadingMutation(mutate) {
+  const operation = mutationQueue.then(async () => {
+    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    const readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
+    const outcome = await mutate(readings);
+    if (outcome.changed) await chrome.storage.local.set({ [STORAGE_KEY]: outcome.readings });
+    return outcome.result;
+  });
+  mutationQueue = operation.catch(() => undefined);
+  return operation;
+}
+
+function normalizeReading(value, newId = false) {
+  if (!value || typeof value !== "object" || typeof value.url !== "string" || !isWebUrl(value.url)) return null;
+  if (typeof value.title !== "string" || typeof value.excerpt !== "string") return null;
+  if (value.note !== undefined && typeof value.note !== "string") return null;
+  const note = value.note || "";
+  const tags = normalizeTags(value.tags);
+  if (tags === null) return null;
+  if (value.url.length > 4096 || value.title.length > 500 || value.excerpt.length > MAX_EXCERPT_LENGTH || note.length > MAX_NOTE_LENGTH) return null;
+
+  const timestamp = Number(value.createdAt);
+  const createdAt = Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15 ? timestamp : Date.now();
+  return {
+    id: !newId && typeof value.id === "string" ? value.id : crypto.randomUUID(),
+    url: value.url,
+    title: value.title.trim() || hostnameFrom(value.url),
+    excerpt: value.excerpt.trim(),
+    note: note.trim(),
+    tags,
+    favorite: value.favorite === true,
+    createdAt,
+    read: value.read === true
   };
+}
 
-  await chrome.storage.local.set({ [STORAGE_KEY]: [reading, ...readings] });
-  return { duplicate: false, reading };
+function normalizeTags(values) {
+  if (values === undefined) return [];
+  if (!Array.isArray(values) || values.length > 10 || values.some((tag) => typeof tag !== "string" || tag.trim().length > 32)) {
+    return null;
+  }
+
+  const tags = [];
+  const seen = new Set();
+  for (const value of values) {
+    const tag = value.trim().toLocaleLowerCase("es");
+    if (tag && !seen.has(tag)) {
+      seen.add(tag);
+      tags.push(tag);
+    }
+  }
+  return tags;
+}
+
+function assertStorageLimits(readings) {
+  if (readings.length > MAX_READINGS) throw new Error(`La bandeja superaría el límite de ${MAX_READINGS} lecturas.`);
+  if (new TextEncoder().encode(JSON.stringify(readings)).length > MAX_STORAGE_BYTES) {
+    throw new Error("La bandeja superaría el límite de almacenamiento reservado para la extensión.");
+  }
+}
+
+function itemKey(url, excerpt) {
+  return JSON.stringify([url, excerpt || ""]);
 }
 
 async function showBadge(text) {

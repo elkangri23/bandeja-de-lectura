@@ -32,13 +32,26 @@
         <input id="search" type="search" placeholder="Buscar lecturas…" autocomplete="off">
       </label>
 
-      <nav class="filters" id="filters" aria-label="Filtrar lecturas">
-        <button class="filter-button is-active" type="button" data-filter="all" aria-pressed="true">Todas</button>
-        <button class="filter-button" type="button" data-filter="pending" aria-pressed="false">Pendientes</button>
-        <button class="filter-button" type="button" data-filter="read" aria-pressed="false">Leídas</button>
-      </nav>
+      <div class="list-toolbar">
+        <nav class="filters" id="filters" aria-label="Filtrar lecturas">
+          <button class="filter-button is-active" type="button" data-filter="all" aria-pressed="true">Todas</button>
+          <button class="filter-button" type="button" data-filter="pending" aria-pressed="false">Pendientes</button>
+          <button class="filter-button" type="button" data-filter="read" aria-pressed="false">Leídas</button>
+          <button class="filter-button" type="button" data-filter="favorite" aria-pressed="false">Favoritas</button>
+        </nav>
+        <label class="sort-control">
+          <span class="visually-hidden">Ordenar lecturas</span>
+          <select id="reading-sort">
+            <option value="newest">Más recientes</option>
+            <option value="oldest">Más antiguas</option>
+            <option value="title">Título A–Z</option>
+          </select>
+        </label>
+      </div>
+      <nav class="tag-filters" id="tag-filters" aria-label="Filtrar por etiqueta" hidden></nav>
 
       <section class="reading-list" id="reading-list" aria-label="Lecturas guardadas"></section>
+      <button class="full-inbox-button" id="open-inbox" type="button">Abrir bandeja completa <span aria-hidden="true">↗</span></button>
       <footer>Se guarda en este navegador</footer>
     </main>
     <script src="popup.js"></script>

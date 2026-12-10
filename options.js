@@ -3,7 +3,6 @@ const BACKUP_FORMAT = "bandeja-de-lectura";
 const BACKUP_VERSION = 1;
 const MAX_IMPORT_BYTES = 12 * 1024 * 1024;
 const MAX_READINGS = 5000;
-const MAX_STORAGE_BYTES = 8 * 1024 * 1024;
 
 const elements = {
   exportButton: document.querySelector("#export-backup"),
@@ -67,27 +66,11 @@ async function importBackup() {
       throw new Error("La copia contiene una lectura con datos no válidos; no se ha importado nada.");
     }
 
-    const stored = await chrome.storage.local.get(STORAGE_KEY);
-    const existing = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
-    const knownItems = new Set(existing.map((item) => itemKey(item.url, item.excerpt)));
-    const additions = imported.filter((item) => {
-      const key = itemKey(item.url, item.excerpt);
-      if (knownItems.has(key)) return false;
-      knownItems.add(key);
-      return true;
-    });
-    const merged = [...additions, ...existing].sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
-
-    if (merged.length > MAX_READINGS) throw new Error(`La bandeja superaría el límite de ${MAX_READINGS} lecturas.`);
-    const serialized = JSON.stringify(merged);
-    if (new TextEncoder().encode(serialized).length > MAX_STORAGE_BYTES) {
-      throw new Error("La bandeja superaría el límite de almacenamiento reservado para la extensión.");
-    }
-
-    await chrome.storage.local.set({ [STORAGE_KEY]: merged });
-    setStatus(additions.length === 0
+    const result = await chrome.runtime.sendMessage({ type: "import-readings", readings: imported });
+    if (!result?.ok) throw new Error(result?.error || "No se pudo importar la copia.");
+    setStatus(result.addedCount === 0
       ? "La copia no contiene lecturas nuevas."
-      : `Importadas ${additions.length} ${additions.length === 1 ? "lectura nueva" : "lecturas nuevas"}.`);
+      : `Importadas ${result.addedCount} ${result.addedCount === 1 ? "lectura nueva" : "lecturas nuevas"}.`);
   } catch (error) {
     setStatus(error.message || "No se pudo importar la copia.", true);
   } finally {
@@ -99,6 +82,8 @@ function normalizeReading(value) {
   if (!value || typeof value !== "object" || typeof value.url !== "string" || !isWebUrl(value.url)) return null;
   if (typeof value.title !== "string" || typeof value.excerpt !== "string") return null;
   if (value.note !== undefined && typeof value.note !== "string") return null;
+  if (value.favorite !== undefined && typeof value.favorite !== "boolean") return null;
+  if (value.tags !== undefined && (!Array.isArray(value.tags) || value.tags.length > 10 || value.tags.some((tag) => typeof tag !== "string" || tag.trim().length > 32))) return null;
   if (value.url.length > 4096 || value.title.length > 500 || value.excerpt.length > 500) return null;
   if ((value.note || "").length > 2000) return null;
 
@@ -110,9 +95,16 @@ function normalizeReading(value) {
     title: value.title.trim() || new URL(value.url).hostname,
     excerpt: value.excerpt.trim(),
     note: (value.note || "").trim(),
+    tags: normalizeTags(value.tags),
+    favorite: value.favorite === true,
     createdAt,
     read: value.read === true
   };
+}
+
+function normalizeTags(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map((tag) => tag.trim().toLocaleLowerCase("es")).filter(Boolean))];
 }
 
 function isWebUrl(value) {
@@ -121,10 +113,6 @@ function isWebUrl(value) {
   } catch {
     return false;
   }
-}
-
-function itemKey(url, excerpt) {
-  return JSON.stringify([url, excerpt || ""]);
 }
 
 function dateForFilename() {

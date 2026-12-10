@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Bandeja de lectura</title>
+    <link rel="stylesheet" href="popup.css">
+    <link rel="stylesheet" href="inbox.css">
+  </head>
+  <body class="inbox-page">
+    <main class="app">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">LECTURAS PENDIENTES</p>
+          <h1>Bandeja de lectura</h1>
+          <p class="inbox-intro">Tus páginas, fragmentos y notas guardados en este navegador.</p>
+        </div>
+        <div class="topbar-actions">
+          <button class="settings-button" id="open-settings" type="button" aria-label="Abrir ajustes" title="Ajustes">⚙</button>
+          <span class="count" id="reading-count" aria-label="Lecturas pendientes">0</span>
+        </div>
+      </header>
+
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+      <label class="search-box">
+        <span class="visually-hidden">Buscar en la bandeja</span>
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input id="search" type="search" placeholder="Buscar por título, dirección, fragmento o nota…" autocomplete="off">
+      </label>
+
+      <div class="list-toolbar">
+        <nav class="filters" id="filters" aria-label="Filtrar lecturas">
+          <button class="filter-button is-active" type="button" data-filter="all" aria-pressed="true">Todas</button>
+          <button class="filter-button" type="button" data-filter="pending" aria-pressed="false">Pendientes</button>
+          <button class="filter-button" type="button" data-filter="read" aria-pressed="false">Leídas</button>
+          <button class="filter-button" type="button" data-filter="favorite" aria-pressed="false">Favoritas</button>
+        </nav>
+        <label class="sort-control">
+          <span class="visually-hidden">Ordenar lecturas</span>
+          <select id="reading-sort">
+            <option value="newest">Más recientes</option>
+            <option value="oldest">Más antiguas</option>
+            <option value="title">Título A–Z</option>
+          </select>
+        </label>
+      </div>
+      <nav class="tag-filters" id="tag-filters" aria-label="Filtrar por etiqueta" hidden></nav>
+      <div class="bulk-actions">
+        <button class="bulk-export-button" id="export-visible" type="button" hidden>Exportar visibles</button>
+        <button class="bulk-read-button" id="mark-visible-read" type="button" hidden>Marcar pendientes visibles</button>
+        <button class="bulk-pending-button" id="mark-visible-pending" type="button" hidden>Volver a pendientes</button>
+        <button class="bulk-delete-button" id="delete-visible-read" type="button" hidden>Eliminar leídas visibles</button>
+      </div>
+      <form class="bulk-tag-form" id="tag-visible-form" hidden>
+        <label>
+          <span class="visually-hidden">Etiqueta que quieres añadir o quitar de las lecturas visibles</span>
+          <input id="tag-visible-input" type="text" maxlength="32" autocomplete="off" placeholder="Etiqueta para añadir o quitar…">
+        </label>
+        <button type="submit">Añadir a visibles</button>
+        <button class="remove-visible-tag" id="remove-visible-tag" type="button" disabled>Quitar de visibles</button>
+      </form>
+
+      <section class="reading-list" id="reading-list" aria-label="Lecturas guardadas"></section>
+      <footer>Se guarda en este navegador · <a href="options.html">Ajustes y copias de seguridad</a></footer>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

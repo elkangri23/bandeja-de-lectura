@@ -10,6 +10,8 @@ $fileNames = @(
   "popup.html",
   "popup.css",
   "popup.js",
+  "inbox.html",
+  "inbox.css",
   "options.html",
   "options.css",
   "options.js",
