@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ajustes · Bandeja de lectura</title>
+    <link rel="stylesheet" href="options.css">
+  </head>
+  <body>
+    <main class="page">
+      <header class="page-header">
+        <p class="eyebrow">BANDEJA DE LECTURA</p>
+        <h1>Ajustes</h1>
+        <p class="intro">Gestiona una copia de tus lecturas guardadas en este navegador.</p>
+      </header>
+
+      <section class="panel" aria-labelledby="backup-title">
+        <div class="panel-copy">
+          <p class="panel-kicker">PORTABILIDAD</p>
+          <h2 id="backup-title">Copia de seguridad</h2>
+          <p>Exporta la bandeja a un archivo JSON o importa una copia anterior. La importación añade lecturas nuevas y conserva las que ya tienes.</p>
+        </div>
+        <div class="backup-actions">
+          <button class="button primary" id="export-backup" type="button">Descargar copia</button>
+          <button class="button secondary" id="choose-import" type="button">Importar copia</button>
+          <input id="import-file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="note" aria-label="Privacidad">
+        <span class="note-icon" aria-hidden="true">⌂</span>
+        <p><strong>Privado y local.</strong> La bandeja no se envía a ningún servidor. El archivo de copia puede contener las direcciones y los fragmentos que guardaste; consérvalo en un lugar privado.</p>
+      </section>
+
+      <footer>Formato de copia: JSON · Versión 1</footer>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

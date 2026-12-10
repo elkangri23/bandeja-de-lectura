@@ -2,9 +2,39 @@
 
 ## De qué va
 
-Una extensión de navegador para guardar la página actual o el texto seleccionado en una bandeja local de lecturas pendientes. Después permite revisar los elementos guardados, abrirlos y marcarlos como completados.
+Una extensión de navegador para guardar páginas y fragmentos seleccionados en una bandeja local de lecturas pendientes. Permite añadir notas personales, buscar y filtrar elementos, editar sus datos, abrirlos, marcarlos como leídos y eliminarlos.
 
-Es una aplicación pequeña para aprender las reglas y límites del navegador, no un servicio de lectura sincronizado.
+Los datos se guardan en el almacenamiento local del navegador. No hay cuenta ni sincronización entre dispositivos.
+
+## Probar en Chrome
+
+1. Clona el repositorio o descarga sus archivos.
+2. Abre `chrome://extensions`.
+3. Activa **Modo de desarrollador**.
+4. Pulsa **Cargar descomprimida** y selecciona la carpeta del proyecto.
+5. Abre una página y pulsa el icono de la extensión para guardarla.
+6. También puedes abrir el menú contextual sobre la página para guardarla, o seleccionar un fragmento y elegir **Guardar selección en la bandeja**.
+7. El atajo inicial es `Ctrl+Shift+Y` (`Command+Shift+Y` en macOS). Puedes cambiarlo en `chrome://extensions/shortcuts`.
+
+No hace falta instalar dependencias ni compilar el proyecto.
+
+## Crear un paquete ZIP
+
+En PowerShell, ejecuta `./package.ps1`. El archivo se crea en `dist/` con la versión indicada en `manifest.json`; incluye solo los archivos de la extensión y el README, sin `.git`.
+
+Para instalar el ZIP, descomprímelo y carga la carpeta extraída desde `chrome://extensions` con **Cargar descomprimida**.
+
+## Copias de seguridad
+
+Abre **Ajustes** desde el popup para descargar las lecturas como JSON o importar una copia. La importación fusiona las lecturas nuevas y omite las que ya existen; no reemplaza ni borra la bandeja actual. El archivo contiene las direcciones y los fragmentos guardados, así que debe tratarse como información privada.
+
+## Permisos
+
+- `activeTab`: permite leer la dirección y el título de la pestaña cuando el usuario abre el popup de la extensión.
+- `storage`: guarda la bandeja en el perfil local del navegador.
+- `contextMenus`: añade las acciones para guardar la página o una selección desde el menú contextual.
+
+Solo se guardan direcciones web `http` y `https`. Al guardar desde el menú contextual, el icono muestra `✓`; si ya existía, muestra `YA`, y ante un error muestra `!`. Al abrir el popup se limpia la marca.
 
 ## Objetivo
 
@@ -24,14 +54,9 @@ Crear una extensión útil de principio a fin y entender cómo se comunican sus 
 
 Desde el icono de la extensión se guarda la URL, el título y, si hay una selección, un fragmento del texto. La bandeja conserva los elementos localmente y permite buscarlos, eliminarlos o marcarlos como leídos. No necesita cuenta ni servidor.
 
-## Cómo la desarrollaríamos
+## Estado del prototipo
 
-1. **Esqueleto instalable.** Crear el manifiesto y una ventana popup que se abra correctamente.
-2. **Guardar página.** Leer URL y título de la pestaña activa con los permisos mínimos necesarios.
-3. **Guardar selección.** Añadir comunicación con un script de contenido para extraer texto seleccionado, con límites de longitud.
-4. **Bandeja local.** Persistir, listar, completar y eliminar lecturas.
-5. **Usabilidad.** Añadir búsqueda o filtros sencillos, estados vacíos y tratamiento de páginas inaccesibles.
-6. **Compatibilidad y empaquetado.** Probar carga local en navegadores objetivo y documentar diferencias de APIs si las hay.
+El prototipo ya permite guardar páginas desde el popup, el menú contextual o un atajo de teclado, guardar selecciones, añadir notas personales, buscar, filtrar por estado, editar lecturas, marcarlas como leídas, eliminarlas y deshacer la última eliminación mientras el popup siga abierto. También permite mover la bandeja mediante copias JSON y generar un ZIP para distribuirla. La versión actual es `0.7.0`.
 
 ## Alcance inicial
 
@@ -40,9 +65,9 @@ Desde el icono de la extensión se guarda la URL, el título y, si hay una selec
 - Lista de lecturas pendientes, estado leído y eliminación.
 - Persistencia local y permisos explicados.
 
-## Tecnologías candidatas
+## Tecnologías
 
-TypeScript y WebExtensions API con Manifest V3. Vite o una herramienta similar puede ayudar a compilar, siempre que no esconda el funcionamiento de los componentes.
+JavaScript y Chrome Extensions API con Manifest V3. Se mantiene sin herramientas de compilación para facilitar el aprendizaje de los componentes del navegador.
 
 ## Terminado cuando
 
