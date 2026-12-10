@@ -174,4 +174,59 @@ footer { margin-top: 12px; color: #929991; font-size: 10px; text-align: center; 
 .full-inbox-button { display: block; margin: 11px auto 0; padding: 3px 4px; border: 0; color: #526e59; background: transparent; cursor: pointer; font-size: 11px; font-weight: 650; }
 .full-inbox-button:hover { text-decoration: underline; }
 .full-inbox-button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.theme-button { display: grid; width: 32px; height: 32px; place-items: center; border: 1px solid #dfe5dc; border-radius: 50%; color: #536457; background: #fff; cursor: pointer; font-size: 16px; }
+.theme-button:hover { color: #294c37; background: #edf2eb; }
+.theme-button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+body.is-dark { color-scheme: dark; color: #e4e9e3; background: #171d19; }
+body.is-dark .theme-button,
+body.is-dark .settings-button,
+body.is-dark .search-box,
+body.is-dark .sort-control select,
+body.is-dark .tag-filter-button,
+body.is-dark .reading-card,
+body.is-dark .show-more-button,
+body.is-dark .full-inbox-button,
+body.is-dark .edit-field input,
+body.is-dark .edit-field textarea { border-color: #39443b; color: #dbe4dc; background: #232b25; }
+body.is-dark .theme-button:hover,
+body.is-dark .settings-button:hover,
+body.is-dark .show-more-button:hover { color: #e6f0e5; background: #303b32; }
+body.is-dark .count,
+body.is-dark .filter-button.is-active,
+body.is-dark .tag-filter-button.is-active { border-color: #4b6250; color: #d8ead8; background: #2c3b2e; }
+body.is-dark .filter-button { color: #b0bbb1; }
+body.is-dark .filter-button:hover,
+body.is-dark .tag-chip:hover { color: #d8ead8; background: #2c3b2e; }
+body.is-dark .eyebrow,
+body.is-dark .hint,
+body.is-dark .results-summary,
+body.is-dark .card-meta,
+body.is-dark .empty-state,
+body.is-dark .edit-cancel,
+body.is-dark footer { color: #9da99e; }
+body.is-dark .status,
+body.is-dark .undo-button,
+body.is-dark .text-button,
+body.is-dark .edit-save,
+body.is-dark .full-inbox-button { color: #b8d2ba; }
+body.is-dark .status[data-error="true"],
+body.is-dark .text-button.delete { color: #e7b5ae; }
+body.is-dark .text-button.favorite { color: #d7b76e; }
+body.is-dark .text-button.favorite[aria-pressed="true"] { color: #e5bf5d; }
+body.is-dark .search-shortcut,
+body.is-dark .tag-chip { border-color: #3a473c; color: #bfd0c0; background: #2a342c; }
+body.is-dark .reading-title,
+body.is-dark .empty-state strong { color: #e4ebe4; }
+body.is-dark .excerpt,
+body.is-dark .note-preview,
+body.is-dark .edit-field { color: #bac5bb; }
+body.is-dark .note-preview strong { color: #c8dfca; }
+body.is-dark .reading-title:hover,
+body.is-dark .domain-filter:hover { color: #c8dfca; }
+body.is-dark .edit-form { border-color: #39443b; }
+body.is-dark .edit-field input:focus,
+body.is-dark .edit-field textarea:focus { border-color: #70917a; }
+body.is-dark .search-box:focus-within { box-shadow: 0 0 0 3px #2c3b2e; }
+body.is-dark .reading-list { scrollbar-color: #4a574c transparent; }

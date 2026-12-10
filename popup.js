@@ -1,10 +1,11 @@
 const STORAGE_KEY = "readings";
 const VIEW_SETTINGS_KEY = "viewSettings";
+const LAST_OPENED_PENDING_KEY = "lastOpenedPendingUrl";
 const BACKUP_FORMAT = "bandeja-de-lectura";
 const BACKUP_VERSION = 1;
 const MAX_OPEN_TABS = 10;
 const PAGE_SIZE = 50;
-const SORT_OPTIONS = ["newest", "oldest", "title"];
+const SORT_OPTIONS = ["newest", "oldest", "title", "favorites"];
 const FILTER_LABELS = { all: "Todas", pending: "Pendientes", read: "Leídas", favorite: "Favoritas" };
 
 const elements = {
@@ -16,16 +17,21 @@ const elements = {
   search: document.querySelector("#search"),
   filters: document.querySelector("#filters"),
   sort: document.querySelector("#reading-sort"),
+  densityToggle: document.querySelector("#density-toggle"),
+  themeToggle: document.querySelector("#theme-toggle"),
   siteFilter: document.querySelector("#site-filter"),
   tagFilters: document.querySelector("#tag-filters"),
   markVisibleReadButton: document.querySelector("#mark-visible-read"),
   markVisiblePendingButton: document.querySelector("#mark-visible-pending"),
   deleteVisibleReadButton: document.querySelector("#delete-visible-read"),
   exportVisibleButton: document.querySelector("#export-visible"),
+  exportFormatControl: document.querySelector("#export-format-control"),
+  exportFormat: document.querySelector("#export-format"),
   tagVisibleForm: document.querySelector("#tag-visible-form"),
   tagVisibleInput: document.querySelector("#tag-visible-input"),
   removeVisibleTagButton: document.querySelector("#remove-visible-tag"),
   openVisiblePendingButton: document.querySelector("#open-visible-pending"),
+  openNextPendingButton: document.querySelector("#open-next-pending"),
   toggleVisibleFavoritesButton: document.querySelector("#toggle-visible-favorites"),
   status: document.querySelector("#status"),
   resultsSummary: document.querySelector("#results-summary"),
@@ -38,6 +44,8 @@ let activeTag = "";
 let activeUntagged = false;
 let activeDomain = "";
 let activeSort = "newest";
+let compactMode = false;
+let darkMode = false;
 let editingId = null;
 let lastDeletedReadings = [];
 let visiblePendingIds = [];
@@ -54,6 +62,8 @@ elements.inboxButton?.addEventListener("click", openFullInbox);
 elements.search.addEventListener("input", handleSearchInput);
 elements.filters.addEventListener("click", handleFilterChange);
 elements.sort.addEventListener("change", saveSortPreference);
+elements.densityToggle?.addEventListener("click", toggleCompactMode);
+elements.themeToggle?.addEventListener("click", toggleDarkMode);
 elements.siteFilter?.addEventListener("click", handleSiteFilter);
 elements.tagFilters.addEventListener("click", handleTagFilter);
 elements.markVisibleReadButton?.addEventListener("click", markVisibleAsRead);
@@ -64,6 +74,7 @@ elements.tagVisibleForm?.addEventListener("submit", addTagToVisibleReadings);
 elements.tagVisibleInput?.addEventListener("input", updateRemoveTagButton);
 elements.removeVisibleTagButton?.addEventListener("click", removeTagFromVisibleReadings);
 elements.openVisiblePendingButton?.addEventListener("click", openVisiblePending);
+elements.openNextPendingButton?.addEventListener("click", openNextPending);
 elements.toggleVisibleFavoritesButton?.addEventListener("click", updateVisibleFavorites);
 elements.showMoreButton?.addEventListener("click", showMoreReadings);
 elements.list.addEventListener("click", handleListAction);
@@ -79,8 +90,13 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     shouldRender = true;
   }
   if (changes[VIEW_SETTINGS_KEY]) {
-    activeSort = validSort(changes[VIEW_SETTINGS_KEY].newValue?.sort) ? changes[VIEW_SETTINGS_KEY].newValue.sort : "newest";
+    const settings = changes[VIEW_SETTINGS_KEY].newValue || {};
+    activeSort = validSort(settings.sort) ? settings.sort : "newest";
+    compactMode = settings.compact === true;
+    darkMode = settings.darkMode === true;
     elements.sort.value = activeSort;
+    applyCompactMode();
+    applyDarkMode();
     shouldRender = true;
   }
   if (shouldRender) renderReadings();
@@ -92,12 +108,17 @@ loadViewSettings();
 async function loadViewSettings() {
   try {
     const stored = await chrome.storage.local.get(VIEW_SETTINGS_KEY);
-    const sort = stored[VIEW_SETTINGS_KEY]?.sort;
+    const settings = stored[VIEW_SETTINGS_KEY] || {};
+    const sort = settings.sort;
     activeSort = validSort(sort) ? sort : "newest";
+    compactMode = settings.compact === true;
+    darkMode = settings.darkMode === true;
     elements.sort.value = activeSort;
+    applyCompactMode();
+    applyDarkMode();
     renderReadings();
   } catch {
-    setStatus("No se pudo cargar la preferencia de orden.", true);
+    setStatus("No se pudieron cargar las preferencias de vista.", true);
   }
 }
 
@@ -106,10 +127,58 @@ async function saveSortPreference() {
   renderedLimit = PAGE_SIZE;
   renderReadings();
   try {
-    await chrome.storage.local.set({ [VIEW_SETTINGS_KEY]: { sort: activeSort } });
+    const stored = await chrome.storage.local.get(VIEW_SETTINGS_KEY);
+    await chrome.storage.local.set({ [VIEW_SETTINGS_KEY]: { ...stored[VIEW_SETTINGS_KEY], sort: activeSort } });
   } catch {
     setStatus("No se pudo guardar la preferencia de orden.", true);
   }
+}
+
+async function toggleCompactMode() {
+  const previous = compactMode;
+  compactMode = !compactMode;
+  applyCompactMode();
+  try {
+    const stored = await chrome.storage.local.get(VIEW_SETTINGS_KEY);
+    await chrome.storage.local.set({ [VIEW_SETTINGS_KEY]: { ...stored[VIEW_SETTINGS_KEY], compact: compactMode } });
+  } catch {
+    compactMode = previous;
+    applyCompactMode();
+    setStatus("No se pudo guardar la preferencia de vista.", true);
+  }
+}
+
+function applyCompactMode() {
+  document.body.classList.toggle("is-compact", compactMode);
+  if (!elements.densityToggle) return;
+  elements.densityToggle.classList.toggle("is-active", compactMode);
+  elements.densityToggle.setAttribute("aria-pressed", String(compactMode));
+  elements.densityToggle.textContent = compactMode ? "Vista cómoda" : "Vista compacta";
+  elements.densityToggle.setAttribute("aria-label", compactMode ? "Cambiar a vista cómoda" : "Activar vista compacta");
+}
+
+async function toggleDarkMode() {
+  const previous = darkMode;
+  darkMode = !darkMode;
+  applyDarkMode();
+  try {
+    const stored = await chrome.storage.local.get(VIEW_SETTINGS_KEY);
+    await chrome.storage.local.set({ [VIEW_SETTINGS_KEY]: { ...stored[VIEW_SETTINGS_KEY], darkMode } });
+  } catch {
+    darkMode = previous;
+    applyDarkMode();
+    setStatus("No se pudo guardar la preferencia de tema.", true);
+  }
+}
+
+function applyDarkMode() {
+  document.body.classList.toggle("is-dark", darkMode);
+  if (!elements.themeToggle) return;
+  const action = darkMode ? "Activar tema claro" : "Activar tema oscuro";
+  elements.themeToggle.setAttribute("aria-pressed", String(darkMode));
+  elements.themeToggle.setAttribute("aria-label", action);
+  elements.themeToggle.title = action;
+  elements.themeToggle.textContent = darkMode ? "☼" : "◐";
 }
 
 function validSort(value) {
@@ -325,6 +394,31 @@ async function openVisiblePending() {
   }
 }
 
+async function openNextPending() {
+  const pendingUrls = [...visiblePendingUrls];
+  if (pendingUrls.length === 0) return;
+  elements.openNextPendingButton.disabled = true;
+  let opened = false;
+
+  try {
+    const stored = await chrome.storage.local.get(LAST_OPENED_PENDING_KEY);
+    const lastOpenedUrl = stored[LAST_OPENED_PENDING_KEY];
+    const lastIndex = pendingUrls.indexOf(lastOpenedUrl);
+    const nextIndex = (lastIndex + 1) % pendingUrls.length;
+    const url = pendingUrls[nextIndex];
+    await chrome.tabs.create({ url, active: true });
+    opened = true;
+    await chrome.storage.local.set({ [LAST_OPENED_PENDING_KEY]: url });
+    setStatus(`Abierta la siguiente lectura pendiente (${nextIndex + 1} de ${pendingUrls.length}).`);
+  } catch (error) {
+    setStatus(opened
+      ? "La lectura se abrió, pero no se pudo recordar la posición."
+      : error.message || "No se pudo abrir la siguiente lectura pendiente.", true);
+  } finally {
+    elements.openNextPendingButton.disabled = false;
+  }
+}
+
 async function updateVisibleFavorites() {
   if (visibleFavoriteIdsToUpdate.length === 0) return;
   const ids = [...visibleFavoriteIdsToUpdate];
@@ -352,21 +446,19 @@ function exportVisibleReadings() {
   if (visibleReadings.length === 0) return;
 
   try {
+    const date = dateForFilename();
+    if (elements.exportFormat?.value === "markdown") {
+      downloadTextFile(createMarkdownBackup(visibleReadings), "text/markdown;charset=utf-8", `bandeja-de-lectura-filtrada-${date}.md`);
+      setStatus(`Markdown exportado con ${visibleReadings.length} ${visibleReadings.length === 1 ? "lectura visible" : "lecturas visibles"}.`);
+      return;
+    }
     const backup = {
       format: BACKUP_FORMAT,
       version: BACKUP_VERSION,
       exportedAt: new Date().toISOString(),
       readings: visibleReadings
     };
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = `bandeja-de-lectura-filtrada-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    downloadTextFile(JSON.stringify(backup, null, 2), "application/json", `bandeja-de-lectura-filtrada-${date}.json`);
     setStatus(`Exportadas ${visibleReadings.length} ${visibleReadings.length === 1 ? "lectura visible" : "lecturas visibles"}.`);
   } catch {
     setStatus("No se pudieron exportar las lecturas visibles.", true);
@@ -543,6 +635,14 @@ function handleKeyboardShortcuts(event) {
     elements.search.select();
     return;
   }
+  if (
+    event.key.toLowerCase() === "n" && !event.ctrlKey && !event.metaKey && !event.altKey && !isEditingText &&
+    elements.openNextPendingButton && !elements.openNextPendingButton.hidden && !elements.openNextPendingButton.disabled
+  ) {
+    event.preventDefault();
+    openNextPending();
+    return;
+  }
   if (event.key !== "Escape") return;
 
   if (editingId) {
@@ -622,6 +722,7 @@ function renderReadings() {
     elements.exportVisibleButton.hidden = visibleReadings.length === 0;
     elements.exportVisibleButton.textContent = `Exportar visibles (${visibleReadings.length})`;
   }
+  if (elements.exportFormatControl) elements.exportFormatControl.hidden = visibleReadings.length === 0;
   if (elements.toggleVisibleFavoritesButton) {
     elements.toggleVisibleFavoritesButton.hidden = visibleFavoriteIdsToUpdate.length === 0;
     elements.toggleVisibleFavoritesButton.disabled = visibleFavoriteIdsToUpdate.length === 0;
@@ -637,6 +738,10 @@ function renderReadings() {
     elements.openVisiblePendingButton.textContent = visiblePendingUrls.length > MAX_OPEN_TABS
       ? `Abrir ${MAX_OPEN_TABS} pendientes (de ${visiblePendingUrls.length})`
       : `Abrir pendientes (${visiblePendingUrls.length})`;
+  }
+  if (elements.openNextPendingButton) {
+    elements.openNextPendingButton.hidden = visiblePendingUrls.length === 0;
+    elements.openNextPendingButton.disabled = visiblePendingUrls.length === 0;
   }
   const pendingCount = readings.filter((item) => !item.read).length;
 
@@ -783,6 +888,11 @@ function renderSiteFilter() {
 }
 
 function compareReadings(left, right) {
+  if (activeSort === "favorites") {
+    const favoriteDifference = Number(right.favorite === true) - Number(left.favorite === true);
+    if (favoriteDifference !== 0) return favoriteDifference;
+    return (Number(right.createdAt) || 0) - (Number(left.createdAt) || 0);
+  }
   if (activeSort === "title") {
     return String(left.title || "").localeCompare(String(right.title || ""), "es", { sensitivity: "base" });
   }

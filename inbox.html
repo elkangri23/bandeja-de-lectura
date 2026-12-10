@@ -16,6 +16,7 @@
           <p class="inbox-intro">Tus páginas, fragmentos y notas guardados en este navegador.</p>
         </div>
         <div class="topbar-actions">
+          <button class="theme-button" id="theme-toggle" type="button" aria-label="Activar tema oscuro" title="Activar tema oscuro" aria-pressed="false">◐</button>
           <button class="settings-button" id="open-settings" type="button" aria-label="Abrir ajustes" title="Ajustes">⚙</button>
           <span class="count" id="reading-count" aria-label="Lecturas pendientes">0</span>
         </div>
@@ -42,13 +43,23 @@
             <option value="newest">Más recientes</option>
             <option value="oldest">Más antiguas</option>
             <option value="title">Título A–Z</option>
+            <option value="favorites">Favoritas primero</option>
           </select>
         </label>
+        <button class="density-toggle" id="density-toggle" type="button" aria-pressed="false">Vista compacta</button>
       </div>
       <nav class="tag-filters site-filter" id="site-filter" aria-label="Filtro por sitio" hidden></nav>
       <nav class="tag-filters" id="tag-filters" aria-label="Filtrar por etiqueta" hidden></nav>
       <div class="bulk-actions">
+        <button class="bulk-next-button" id="open-next-pending" type="button" aria-keyshortcuts="N" title="Atajo: N" hidden>Abrir siguiente pendiente</button>
         <button class="bulk-open-button" id="open-visible-pending" type="button" hidden>Abrir pendientes visibles</button>
+        <label class="export-format-control" id="export-format-control" hidden>
+          <span class="visually-hidden">Formato de exportación</span>
+          <select id="export-format" aria-label="Formato de exportación">
+            <option value="json">JSON</option>
+            <option value="markdown">Markdown</option>
+          </select>
+        </label>
         <button class="bulk-export-button" id="export-visible" type="button" hidden>Exportar visibles</button>
         <button class="bulk-favorite-button" id="toggle-visible-favorites" type="button" hidden>Marcar favoritas visibles</button>
         <button class="bulk-read-button" id="mark-visible-read" type="button" hidden>Marcar pendientes visibles</button>
@@ -69,6 +80,7 @@
       <button class="show-more-button" id="show-more-readings" type="button" hidden>Mostrar más lecturas</button>
       <footer>Se guarda en este navegador · <a href="options.html">Ajustes y copias de seguridad</a></footer>
     </main>
+    <script src="export-utils.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

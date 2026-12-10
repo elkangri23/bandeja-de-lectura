@@ -25,9 +25,19 @@ body.inbox-page {
 .inbox-page .filter-button { padding: 8px 13px; font-size: 11px; }
 .inbox-page .filters { flex-wrap: wrap; }
 .inbox-page .sort-control select { max-width: none; height: 36px; padding: 0 11px; font-size: 12px; }
+.inbox-page .density-toggle { min-height: 36px; padding: 0 11px; border: 1px solid #dce5db; border-radius: 9px; color: #526e59; background: #fff; cursor: pointer; font-size: 11px; font-weight: 650; }
+.inbox-page .density-toggle:hover, .inbox-page .density-toggle.is-active { color: #355c45; background: #edf3ec; }
+.inbox-page .density-toggle:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
 .inbox-page .tag-filters { gap: 8px; margin-top: 10px; }
 .inbox-page .tag-filter-button { padding: 6px 11px; font-size: 11px; }
 .inbox-page .bulk-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.inbox-page .export-format-control select { min-height: 34px; padding: 0 8px; border: 1px solid #dce5db; border-radius: 9px; color: #526e59; background: #fff; font: inherit; font-size: 11px; }
+.inbox-page .export-format-control select:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.inbox-page .bulk-next-button { padding: 8px 12px; border: 1px solid #b7cbb9; border-radius: 9px; color: #355c45; background: #edf3ec; cursor: pointer; font-size: 11px; font-weight: 650; }
+.inbox-page .bulk-next-button:hover { background: #e2ecdf; }
+.inbox-page .bulk-next-button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.inbox-page .bulk-next-button:disabled { cursor: wait; opacity: .65; }
+.inbox-page .bulk-next-button[hidden] { display: none; }
 .inbox-page .bulk-open-button { padding: 8px 12px; border: 1px solid #dce5db; border-radius: 9px; color: #fff; background: #355c45; cursor: pointer; font-size: 11px; font-weight: 650; }
 .inbox-page .bulk-open-button:hover { background: #294c37; }
 .inbox-page .bulk-open-button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
@@ -91,3 +101,37 @@ body.inbox-page {
   .inbox-page .app { padding: 26px 18px; }
   .inbox-page h1 { font-size: 27px; }
 }
+
+.inbox-page.is-compact .reading-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 9px;
+}
+.inbox-page.is-compact .reading-card { padding: 11px; }
+.inbox-page.is-compact .reading-title { margin-top: 4px; font-size: 13px; }
+.inbox-page.is-compact .excerpt, .inbox-page.is-compact .note-preview { margin-top: 5px; font-size: 11px; -webkit-line-clamp: 2; }
+.inbox-page.is-compact .reading-tags { gap: 4px; margin-top: 6px; }
+.inbox-page.is-compact .card-actions { gap: 11px; margin-top: 7px; }
+
+body.inbox-page.is-dark .density-toggle,
+body.inbox-page.is-dark .bulk-export-button,
+body.inbox-page.is-dark .bulk-pending-button,
+body.inbox-page.is-dark .bulk-tag-form button.remove-visible-tag { border-color: #39443b; color: #dbe4dc; background: #232b25; }
+body.inbox-page.is-dark .density-toggle:hover,
+body.inbox-page.is-dark .density-toggle.is-active,
+body.inbox-page.is-dark .bulk-next-button,
+body.inbox-page.is-dark .bulk-read-button,
+body.inbox-page.is-dark .bulk-tag-form button { border-color: #4b6250; color: #d8ead8; background: #2c3b2e; }
+body.inbox-page.is-dark .bulk-next-button:hover,
+body.inbox-page.is-dark .bulk-read-button:hover,
+body.inbox-page.is-dark .bulk-tag-form button:hover { background: #354936; }
+body.inbox-page.is-dark .bulk-open-button { border-color: #52775b; color: #fff; background: #355c45; }
+body.inbox-page.is-dark .bulk-open-button:hover { background: #426d51; }
+body.inbox-page.is-dark .bulk-favorite-button { border-color: #625338; color: #ead59e; background: #3a3325; }
+body.inbox-page.is-dark .bulk-favorite-button:hover { background: #4a3e29; }
+body.inbox-page.is-dark .bulk-delete-button { border-color: #62413c; color: #e7b5ae; background: #3d2c2a; }
+body.inbox-page.is-dark .bulk-delete-button:hover,
+body.inbox-page.is-dark .bulk-tag-form button.remove-visible-tag:hover:not(:disabled) { background: #4a3330; }
+body.inbox-page.is-dark .bulk-tag-form input { border-color: #39443b; color: #dbe4dc; background: #232b25; }
+body.inbox-page.is-dark .bulk-tag-form input:focus { outline-color: #2c3b2e; }
+body.inbox-page.is-dark .inbox-intro { color: #aeb9af; }
+body.inbox-page.is-dark footer a { color: #b8d2ba; }

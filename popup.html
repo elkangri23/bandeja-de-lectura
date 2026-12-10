@@ -14,6 +14,7 @@
           <h1>Bandeja</h1>
         </div>
         <div class="topbar-actions">
+          <button class="theme-button" id="theme-toggle" type="button" aria-label="Activar tema oscuro" title="Activar tema oscuro" aria-pressed="false">◐</button>
           <button class="settings-button" id="open-settings" type="button" aria-label="Abrir ajustes" title="Ajustes">⚙</button>
           <span class="count" id="reading-count" aria-label="Lecturas pendientes">0</span>
         </div>
@@ -46,6 +47,7 @@
             <option value="newest">Más recientes</option>
             <option value="oldest">Más antiguas</option>
             <option value="title">Título A–Z</option>
+            <option value="favorites">Favoritas primero</option>
           </select>
         </label>
       </div>
@@ -58,6 +60,7 @@
       <button class="full-inbox-button" id="open-inbox" type="button">Abrir bandeja completa <span aria-hidden="true">↗</span></button>
       <footer>Se guarda en este navegador</footer>
     </main>
+    <script src="export-utils.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

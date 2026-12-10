@@ -39,15 +39,7 @@ async function exportBackup() {
       exportedAt: new Date().toISOString(),
       readings
     };
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = `bandeja-de-lectura-${dateForFilename()}.json`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    downloadTextFile(JSON.stringify(backup, null, 2), "application/json", `bandeja-de-lectura-${dateForFilename()}.json`);
     setStatus(`Copia descargada con ${readings.length} ${readings.length === 1 ? "lectura" : "lecturas"}.`);
   } catch {
     setStatus("No se pudo crear la copia de seguridad.", true);
@@ -64,69 +56,13 @@ async function exportMarkdown() {
     const stored = await chrome.storage.local.get(STORAGE_KEY);
     const readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
     const markdown = createMarkdownBackup(readings);
-    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = `bandeja-de-lectura-${dateForFilename()}.md`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    downloadTextFile(markdown, "text/markdown;charset=utf-8", `bandeja-de-lectura-${dateForFilename()}.md`);
     setStatus(`Markdown descargado con ${readings.length} ${readings.length === 1 ? "lectura" : "lecturas"}.`);
   } catch {
     setStatus("No se pudo crear el archivo Markdown.", true);
   } finally {
     setBusy(false);
   }
-}
-
-function createMarkdownBackup(readings) {
-  const pending = readings.filter((item) => !item.read);
-  const read = readings.filter((item) => item.read);
-  const lines = [
-    "# Bandeja de lectura",
-    "",
-    `> Exportada: ${new Intl.DateTimeFormat("es-ES", { dateStyle: "long" }).format(new Date())}`,
-    `> Total: ${readings.length} · Pendientes: ${pending.length} · Leídas: ${read.length}`,
-    "",
-    "## Pendientes",
-    "",
-    ...markdownSection(pending),
-    "",
-    "## Leídas",
-    "",
-    ...markdownSection(read)
-  ];
-  return `${lines.join("\n")}\n`;
-}
-
-function markdownSection(readings) {
-  if (readings.length === 0) return ["_No hay lecturas en esta sección._"];
-
-  return readings.map((item) => {
-    const title = escapeMarkdownText(String(item.title || item.url).replace(/\s+/g, " ").trim());
-    const url = new URL(item.url).href;
-    const timestamp = Number(item.createdAt);
-    const dateValue = Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15 ? new Date(timestamp) : new Date();
-    const date = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium" }).format(dateValue);
-    const metadata = [`Guardada: ${date}`];
-    if (item.favorite) metadata.push("★ Favorita");
-    const lines = [`- [${title}](<${url}>)`, `  - ${metadata.join(" · ")}`];
-    if (item.tags?.length) lines.push(`  - Etiquetas: ${item.tags.map((tag) => escapeMarkdownText(tag.replace(/\s+/g, " "))).join(", ")}`);
-    if (item.excerpt) lines.push("  - Fragmento:", ...markdownBlockquote(item.excerpt));
-    if (item.note) lines.push("  - Nota:", ...markdownBlockquote(item.note));
-    return lines.join("\n");
-  });
-}
-
-function markdownBlockquote(value) {
-  return String(value).replace(/\r\n?/g, "\n").split("\n")
-    .map((line) => `    > ${escapeMarkdownText(line)}`);
-}
-
-function escapeMarkdownText(value) {
-  return String(value).replace(/([\\`*_{}\[\]()#+.!|>])/g, "\\$1");
 }
 
 async function prepareImport() {
@@ -253,10 +189,6 @@ function isWebUrl(value) {
   } catch {
     return false;
   }
-}
-
-function dateForFilename() {
-  return new Intl.DateTimeFormat("sv-SE").format(new Date());
 }
 
 function setBusy(isBusy) {
