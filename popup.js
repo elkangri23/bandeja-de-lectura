@@ -1,11 +1,12 @@
 const STORAGE_KEY = "readings";
 const VIEW_SETTINGS_KEY = "viewSettings";
+const DELETE_UNDO_KEY = "deleteUndo";
 const LAST_OPENED_PENDING_KEY = "lastOpenedPendingUrl";
 const BACKUP_FORMAT = "bandeja-de-lectura";
 const BACKUP_VERSION = 1;
 const MAX_OPEN_TABS = 10;
 const PAGE_SIZE = 50;
-const SORT_OPTIONS = ["newest", "oldest", "title", "favorites"];
+const SORT_OPTIONS = ["newest", "oldest", "title", "favorites", "site"];
 const FILTER_LABELS = { all: "Todas", pending: "Pendientes", read: "Leídas", favorite: "Favoritas" };
 
 const elements = {
@@ -16,6 +17,7 @@ const elements = {
   inboxButton: document.querySelector("#open-inbox"),
   search: document.querySelector("#search"),
   filters: document.querySelector("#filters"),
+  clearFiltersButton: document.querySelector("#clear-filters"),
   sort: document.querySelector("#reading-sort"),
   densityToggle: document.querySelector("#density-toggle"),
   themeToggle: document.querySelector("#theme-toggle"),
@@ -32,6 +34,7 @@ const elements = {
   removeVisibleTagButton: document.querySelector("#remove-visible-tag"),
   openVisiblePendingButton: document.querySelector("#open-visible-pending"),
   openNextPendingButton: document.querySelector("#open-next-pending"),
+  openPreviousPendingButton: document.querySelector("#open-previous-pending"),
   toggleVisibleFavoritesButton: document.querySelector("#toggle-visible-favorites"),
   status: document.querySelector("#status"),
   resultsSummary: document.querySelector("#results-summary"),
@@ -39,6 +42,7 @@ const elements = {
 };
 
 let readings = [];
+let readingsLoaded = false;
 let activeFilter = "all";
 let activeTag = "";
 let activeUntagged = false;
@@ -48,10 +52,13 @@ let compactMode = false;
 let darkMode = false;
 let editingId = null;
 let lastDeletedReadings = [];
+const expandedReadingTexts = new Set();
 let visiblePendingIds = [];
 let visiblePendingUrls = [];
+let openingPending = false;
 let visibleReadIds = [];
 let visibleReadings = [];
+let openingSearchResult = false;
 let visibleFavoriteIdsToUpdate = [];
 let visibleFavoriteTarget = true;
 let renderedLimit = PAGE_SIZE;
@@ -61,6 +68,7 @@ elements.settingsButton.addEventListener("click", openSettings);
 elements.inboxButton?.addEventListener("click", openFullInbox);
 elements.search.addEventListener("input", handleSearchInput);
 elements.filters.addEventListener("click", handleFilterChange);
+elements.clearFiltersButton?.addEventListener("click", clearFilters);
 elements.sort.addEventListener("change", saveSortPreference);
 elements.densityToggle?.addEventListener("click", toggleCompactMode);
 elements.themeToggle?.addEventListener("click", toggleDarkMode);
@@ -75,6 +83,7 @@ elements.tagVisibleInput?.addEventListener("input", updateRemoveTagButton);
 elements.removeVisibleTagButton?.addEventListener("click", removeTagFromVisibleReadings);
 elements.openVisiblePendingButton?.addEventListener("click", openVisiblePending);
 elements.openNextPendingButton?.addEventListener("click", openNextPending);
+elements.openPreviousPendingButton?.addEventListener("click", openPreviousPending);
 elements.toggleVisibleFavoritesButton?.addEventListener("click", updateVisibleFavorites);
 elements.showMoreButton?.addEventListener("click", showMoreReadings);
 elements.list.addEventListener("click", handleListAction);
@@ -87,14 +96,21 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   let shouldRender = false;
   if (changes[STORAGE_KEY]) {
     readings = Array.isArray(changes[STORAGE_KEY].newValue) ? changes[STORAGE_KEY].newValue : [];
+    readingsLoaded = true;
     shouldRender = true;
   }
   if (changes[VIEW_SETTINGS_KEY]) {
     const settings = changes[VIEW_SETTINGS_KEY].newValue || {};
     activeSort = validSort(settings.sort) ? settings.sort : "newest";
+    activeFilter = validFilter(settings.filter) ? settings.filter : "all";
+    activeTag = typeof settings.tag === "string" ? settings.tag : "";
+    activeUntagged = settings.untagged === true;
+    if (activeUntagged) activeTag = "";
+    activeDomain = typeof settings.domain === "string" ? settings.domain : "";
     compactMode = settings.compact === true;
     darkMode = settings.darkMode === true;
     elements.sort.value = activeSort;
+    syncFilterButtons();
     applyCompactMode();
     applyDarkMode();
     shouldRender = true;
@@ -104,6 +120,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 
 loadReadings();
 loadViewSettings();
+loadDeleteUndoState();
 
 async function loadViewSettings() {
   try {
@@ -111,9 +128,15 @@ async function loadViewSettings() {
     const settings = stored[VIEW_SETTINGS_KEY] || {};
     const sort = settings.sort;
     activeSort = validSort(sort) ? sort : "newest";
+    activeFilter = validFilter(settings.filter) ? settings.filter : "all";
+    activeTag = typeof settings.tag === "string" ? settings.tag : "";
+    activeUntagged = settings.untagged === true;
+    if (activeUntagged) activeTag = "";
+    activeDomain = typeof settings.domain === "string" ? settings.domain : "";
     compactMode = settings.compact === true;
     darkMode = settings.darkMode === true;
     elements.sort.value = activeSort;
+    syncFilterButtons();
     applyCompactMode();
     applyDarkMode();
     renderReadings();
@@ -185,13 +208,64 @@ function validSort(value) {
   return SORT_OPTIONS.includes(value);
 }
 
+function validFilter(value) {
+  return Object.hasOwn(FILTER_LABELS, value);
+}
+
+async function saveFilterPreference() {
+  try {
+    const stored = await chrome.storage.local.get(VIEW_SETTINGS_KEY);
+    await chrome.storage.local.set({ [VIEW_SETTINGS_KEY]: {
+      ...stored[VIEW_SETTINGS_KEY],
+      filter: activeFilter,
+      tag: activeTag,
+      untagged: activeUntagged,
+      domain: activeDomain
+    } });
+  } catch {
+    setStatus("No se pudo guardar el filtro de vista.", true);
+  }
+}
+
+function syncFilterButtons() {
+  for (const button of elements.filters.querySelectorAll("button[data-filter]")) {
+    const isActive = button.dataset.filter === activeFilter;
+    button.classList.toggle("is-active", isActive);
+    button.setAttribute("aria-pressed", String(isActive));
+  }
+}
+
 async function loadReadings() {
   try {
     const stored = await chrome.storage.local.get(STORAGE_KEY);
     readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
+    readingsLoaded = true;
     renderReadings();
   } catch {
     setStatus("No se pudo cargar la bandeja local.", true);
+  }
+}
+
+async function loadDeleteUndoState() {
+  try {
+    const stored = await chrome.storage.session.get(DELETE_UNDO_KEY);
+    const deleted = stored[DELETE_UNDO_KEY];
+    if (!Array.isArray(deleted) || deleted.length === 0) return;
+    setStatus(
+      `${deleted.length} ${deleted.length === 1 ? "lectura eliminada" : "lecturas eliminadas"} listas para recuperar.`,
+      false,
+      deleted
+    );
+  } catch {
+    // La recuperación entre aperturas es opcional; la bandeja sigue funcionando sin ella.
+  }
+}
+
+async function persistDeleteUndo(items) {
+  try {
+    await chrome.storage.session.set({ [DELETE_UNDO_KEY]: items });
+  } catch {
+    // El deshacer local sigue disponible aunque no pueda guardarse temporalmente.
   }
 }
 
@@ -206,7 +280,9 @@ async function saveCurrentPage() {
     const result = await chrome.runtime.sendMessage({ type: "save-current-page", tabId: tab.id });
     if (!result?.ok) throw new Error(result?.error || "No se pudo guardar esta página.");
 
-    setStatus(result.duplicate ? "Esta lectura ya está en la bandeja." : "Página guardada.");
+    setStatus(result.reopened
+      ? "Lectura devuelta a pendientes."
+      : result.duplicate ? "Esta lectura ya está en la bandeja." : "Página guardada.");
   } catch (error) {
     setStatus(error.message || "No se pudo guardar esta página.", true);
   } finally {
@@ -235,16 +311,33 @@ async function handleListAction(event) {
   if (!button) return;
 
   const { action, id } = button.dataset;
+  if (action === "toggle-text") {
+    const textKind = button.dataset.textKind;
+    if (!id || !["excerpt", "note"].includes(textKind)) return;
+    const key = `${id}:${textKind}`;
+    const expanded = !expandedReadingTexts.has(key);
+    if (expanded) expandedReadingTexts.add(key);
+    else expandedReadingTexts.delete(key);
+    const card = button.closest(".reading-card");
+    const paragraph = card?.querySelector(`.${textKind}`);
+    if (!paragraph) return;
+    paragraph.classList.toggle("is-expanded", expanded);
+    button.setAttribute("aria-expanded", String(expanded));
+    button.textContent = textExpansionLabel(textKind, expanded);
+    return;
+  }
   if (action === "filter-tag") {
     activeTag = button.dataset.tag || "";
     activeUntagged = false;
     renderReadings();
+    void saveFilterPreference();
     return;
   }
   if (action === "filter-domain") {
     activeDomain = button.dataset.domain || "";
     renderedLimit = PAGE_SIZE;
     renderReadings();
+    void saveFilterPreference();
     return;
   }
   if (action === "edit") {
@@ -269,6 +362,7 @@ async function handleListAction(event) {
 
     if (action === "delete") {
       lastDeletedReadings = [result.deleted];
+      await persistDeleteUndo(lastDeletedReadings);
       readings = readings.filter((item) => item.id !== id);
       if (editingId === id) editingId = null;
     } else {
@@ -295,6 +389,7 @@ async function undoDelete() {
   try {
     const result = await chrome.runtime.sendMessage({ type: "restore-readings", readings: lastDeletedReadings });
     if (!result?.ok) throw new Error(result?.error || "No se pudo restaurar la lectura.");
+    await chrome.storage.session.remove(DELETE_UNDO_KEY);
     const restoredIds = new Set(result.readings.map((item) => item.id));
     readings = [...result.readings, ...readings.filter((item) => !restoredIds.has(item.id))]
       .sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
@@ -316,6 +411,7 @@ async function deleteVisibleReadings() {
     const result = await chrome.runtime.sendMessage({ type: "delete-readings", ids });
     if (!result?.ok) throw new Error(result?.error || "No se pudieron eliminar las lecturas.");
     lastDeletedReadings = result.deleted;
+    await persistDeleteUndo(lastDeletedReadings);
     const deletedIds = new Set(result.deleted.map((item) => item.id));
     readings = readings.filter((item) => !deletedIds.has(item.id));
     if (editingId && deletedIds.has(editingId)) editingId = null;
@@ -394,29 +490,49 @@ async function openVisiblePending() {
   }
 }
 
-async function openNextPending() {
+async function openPendingRelative(direction) {
+  const button = direction > 0 ? elements.openNextPendingButton : elements.openPreviousPendingButton;
+  if (!button || openingPending) return;
   const pendingUrls = [...visiblePendingUrls];
   if (pendingUrls.length === 0) return;
-  elements.openNextPendingButton.disabled = true;
+  openingPending = true;
+  setPendingNavigationDisabled(true);
   let opened = false;
 
   try {
     const stored = await chrome.storage.local.get(LAST_OPENED_PENDING_KEY);
     const lastOpenedUrl = stored[LAST_OPENED_PENDING_KEY];
     const lastIndex = pendingUrls.indexOf(lastOpenedUrl);
-    const nextIndex = (lastIndex + 1) % pendingUrls.length;
-    const url = pendingUrls[nextIndex];
+    const targetIndex = lastIndex < 0
+      ? direction > 0 ? 0 : pendingUrls.length - 1
+      : (lastIndex + direction + pendingUrls.length) % pendingUrls.length;
+    const url = pendingUrls[targetIndex];
     await chrome.tabs.create({ url, active: true });
     opened = true;
     await chrome.storage.local.set({ [LAST_OPENED_PENDING_KEY]: url });
-    setStatus(`Abierta la siguiente lectura pendiente (${nextIndex + 1} de ${pendingUrls.length}).`);
+    const relative = direction > 0 ? "siguiente" : "anterior";
+    setStatus(`Abierta la lectura ${relative} (${targetIndex + 1} de ${pendingUrls.length}).`);
   } catch (error) {
     setStatus(opened
       ? "La lectura se abrió, pero no se pudo recordar la posición."
       : error.message || "No se pudo abrir la siguiente lectura pendiente.", true);
   } finally {
-    elements.openNextPendingButton.disabled = false;
+    openingPending = false;
+    setPendingNavigationDisabled(visiblePendingUrls.length === 0);
   }
+}
+
+function setPendingNavigationDisabled(disabled) {
+  if (elements.openNextPendingButton) elements.openNextPendingButton.disabled = disabled;
+  if (elements.openPreviousPendingButton) elements.openPreviousPendingButton.disabled = disabled;
+}
+
+function openNextPending() {
+  return openPendingRelative(1);
+}
+
+function openPreviousPending() {
+  return openPendingRelative(-1);
 }
 
 async function updateVisibleFavorites() {
@@ -590,16 +706,13 @@ async function handleEditSubmit(event) {
 
 function handleFilterChange(event) {
   const button = event.target.closest("button[data-filter]");
-  if (!button) return;
+  if (!button || !validFilter(button.dataset.filter)) return;
 
   activeFilter = button.dataset.filter;
   renderedLimit = PAGE_SIZE;
-  for (const filterButton of elements.filters.querySelectorAll("button[data-filter]")) {
-    const isActive = filterButton === button;
-    filterButton.classList.toggle("is-active", isActive);
-    filterButton.setAttribute("aria-pressed", String(isActive));
-  }
+  syncFilterButtons();
   renderReadings();
+  void saveFilterPreference();
 }
 
 function handleTagFilter(event) {
@@ -609,6 +722,7 @@ function handleTagFilter(event) {
   activeTag = activeUntagged ? "" : button.dataset.tagFilter;
   renderedLimit = PAGE_SIZE;
   renderReadings();
+  void saveFilterPreference();
 }
 
 function handleSiteFilter(event) {
@@ -616,6 +730,7 @@ function handleSiteFilter(event) {
   activeDomain = "";
   renderedLimit = PAGE_SIZE;
   renderReadings();
+  void saveFilterPreference();
 }
 
 function handleSearchInput() {
@@ -623,12 +738,51 @@ function handleSearchInput() {
   renderReadings();
 }
 
+function clearFilters() {
+  activeFilter = "all";
+  activeTag = "";
+  activeUntagged = false;
+  activeDomain = "";
+  elements.search.value = "";
+  renderedLimit = PAGE_SIZE;
+  syncFilterButtons();
+  renderReadings();
+  void saveFilterPreference();
+  elements.search.focus();
+}
+
 function handleKeyboardShortcuts(event) {
   const target = event.target;
+  const editForm = target instanceof HTMLElement ? target.closest("form[data-edit-form]") : null;
   const isEditingText = target instanceof HTMLElement && (
     target.isContentEditable || target.matches("input, textarea, select") || target.closest("[contenteditable='true']")
   );
 
+  if (
+    event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && editForm
+  ) {
+    event.preventDefault();
+    editForm.requestSubmit();
+    return;
+  }
+  if (
+    event.key === "Enter" && target === elements.search && !event.ctrlKey && !event.metaKey && !event.altKey &&
+    !event.shiftKey && normalizeSearchText(elements.search.value).trim() && visibleReadings.length > 0 && !openingSearchResult
+  ) {
+    const reading = visibleReadings.find((item) => isWebUrl(item.url));
+    if (!reading) return;
+    event.preventDefault();
+    openSearchResult(reading);
+    return;
+  }
+  if (
+    event.key.toLowerCase() === "z" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+    !isEditingText && lastDeletedReadings.length > 0
+  ) {
+    event.preventDefault();
+    undoDelete();
+    return;
+  }
   if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey && !isEditingText) {
     event.preventDefault();
     elements.search.focus();
@@ -636,7 +790,32 @@ function handleKeyboardShortcuts(event) {
     return;
   }
   if (
+    event.key.toLowerCase() === "f" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && !isEditingText
+  ) {
+    event.preventDefault();
+    elements.search.focus();
+    elements.search.select();
+    return;
+  }
+  if (
+    event.key.toLowerCase() === "s" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+    !isEditingText && elements.saveButton && !elements.saveButton.disabled
+  ) {
+    event.preventDefault();
+    saveCurrentPage();
+    return;
+  }
+  if (
+    event.key.toLowerCase() === "n" && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !isEditingText &&
+    elements.openPreviousPendingButton && !elements.openPreviousPendingButton.hidden && !elements.openPreviousPendingButton.disabled
+  ) {
+    event.preventDefault();
+    openPreviousPending();
+    return;
+  }
+  if (
     event.key.toLowerCase() === "n" && !event.ctrlKey && !event.metaKey && !event.altKey && !isEditingText &&
+    !event.shiftKey &&
     elements.openNextPendingButton && !elements.openNextPendingButton.hidden && !elements.openNextPendingButton.disabled
   ) {
     event.preventDefault();
@@ -665,6 +844,19 @@ function handleKeyboardShortcuts(event) {
     activeUntagged = false;
     renderedLimit = PAGE_SIZE;
     renderReadings();
+    void saveFilterPreference();
+  }
+}
+
+async function openSearchResult(reading) {
+  openingSearchResult = true;
+  try {
+    await chrome.tabs.create({ url: reading.url, active: true });
+    setStatus("Abriendo el primer resultado.");
+  } catch (error) {
+    setStatus(error.message || "No se pudo abrir el primer resultado.", true);
+  } finally {
+    openingSearchResult = false;
   }
 }
 
@@ -675,11 +867,21 @@ function showMoreReadings() {
 
 function renderReadings() {
   const query = normalizeSearchText(elements.search.value);
+  if (elements.clearFiltersButton) {
+    const hasFilters = Boolean(query || activeFilter !== "all" || activeTag || activeUntagged || activeDomain);
+    elements.clearFiltersButton.hidden = !hasFilters;
+  }
+  const previousTag = activeTag;
+  const previousUntagged = activeUntagged;
+  const previousDomain = activeDomain;
   const availableTags = [...new Set(readings.flatMap((item) => item.tags || []))]
     .sort((a, b) => a.localeCompare(b, "es"));
   if (activeDomain && !readings.some((item) => hostnameFrom(item.url) === activeDomain)) activeDomain = "";
   if (activeTag && !availableTags.includes(activeTag)) activeTag = "";
   if (activeUntagged && !readings.some((item) => !item.tags?.length)) activeUntagged = false;
+  if (readingsLoaded && (activeTag !== previousTag || activeUntagged !== previousUntagged || activeDomain !== previousDomain)) {
+    void saveFilterPreference();
+  }
   renderSiteFilter();
   const matchesSearch = (item) =>
     [item.title, item.url, item.excerpt, item.note, ...(item.tags || [])]
@@ -741,7 +943,11 @@ function renderReadings() {
   }
   if (elements.openNextPendingButton) {
     elements.openNextPendingButton.hidden = visiblePendingUrls.length === 0;
-    elements.openNextPendingButton.disabled = visiblePendingUrls.length === 0;
+    elements.openNextPendingButton.disabled = visiblePendingUrls.length === 0 || openingPending;
+  }
+  if (elements.openPreviousPendingButton) {
+    elements.openPreviousPendingButton.hidden = visiblePendingUrls.length === 0;
+    elements.openPreviousPendingButton.disabled = visiblePendingUrls.length === 0 || openingPending;
   }
   const pendingCount = readings.filter((item) => !item.read).length;
 
@@ -888,6 +1094,11 @@ function renderSiteFilter() {
 }
 
 function compareReadings(left, right) {
+  if (activeSort === "site") {
+    const siteDifference = hostnameFrom(left.url).localeCompare(hostnameFrom(right.url), "es", { sensitivity: "base" });
+    if (siteDifference !== 0) return siteDifference;
+    return (Number(right.createdAt) || 0) - (Number(left.createdAt) || 0);
+  }
   if (activeSort === "favorites") {
     const favoriteDifference = Number(right.favorite === true) - Number(left.favorite === true);
     if (favoriteDifference !== 0) return favoriteDifference;
@@ -929,18 +1140,10 @@ function createReadingCard(item) {
 
   card.append(meta, title);
   if (item.excerpt) {
-    const excerpt = document.createElement("p");
-    excerpt.className = "excerpt";
-    excerpt.textContent = item.excerpt;
-    card.append(excerpt);
+    appendExpandableText(card, item, "excerpt", item.excerpt);
   }
   if (item.note) {
-    const note = document.createElement("p");
-    note.className = "note-preview";
-    const label = document.createElement("strong");
-    label.textContent = "Nota · ";
-    note.append(label, document.createTextNode(item.note));
-    card.append(note);
+    appendExpandableText(card, item, "note", item.note);
   }
   if (item.tags?.length) {
     const tags = document.createElement("div");
@@ -996,6 +1199,40 @@ function createReadingCard(item) {
   card.append(actions);
 
   return card;
+}
+
+function appendExpandableText(card, item, textKind, value) {
+  const key = `${item.id}:${textKind}`;
+  const expanded = expandedReadingTexts.has(key);
+  const paragraph = document.createElement("p");
+  paragraph.className = textKind === "excerpt" ? "excerpt" : "note-preview";
+  paragraph.id = `reading-${textKind}-${item.id}`;
+  if (textKind === "note") {
+    const label = document.createElement("strong");
+    label.textContent = "Nota · ";
+    paragraph.append(label, document.createTextNode(value));
+  } else {
+    paragraph.textContent = value;
+  }
+  paragraph.classList.toggle("is-expanded", expanded);
+  card.append(paragraph);
+
+  if (value.length <= 120) return;
+  const button = document.createElement("button");
+  button.className = "expand-text-button";
+  button.type = "button";
+  button.dataset.action = "toggle-text";
+  button.dataset.id = item.id;
+  button.dataset.textKind = textKind;
+  button.setAttribute("aria-expanded", String(expanded));
+  button.setAttribute("aria-controls", paragraph.id);
+  button.textContent = textExpansionLabel(textKind, expanded);
+  card.append(button);
+}
+
+function textExpansionLabel(textKind, expanded) {
+  const subject = textKind === "excerpt" ? "fragmento" : "nota";
+  return expanded ? `Ocultar ${subject}` : `Ver ${subject} completa`;
 }
 
 function createEditForm(item) {
@@ -1062,6 +1299,8 @@ function createEditForm(item) {
   const saveButton = document.createElement("button");
   saveButton.className = "edit-save";
   saveButton.type = "submit";
+  saveButton.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+  saveButton.title = "Atajo: Ctrl+Enter / ⌘Enter";
   saveButton.textContent = "Guardar cambios";
   const cancelButton = document.createElement("button");
   cancelButton.className = "edit-cancel";
@@ -1114,7 +1353,13 @@ function formatDate(timestamp) {
 function setStatus(message, isError = false, undoItems = []) {
   elements.status.replaceChildren(document.createTextNode(message));
   elements.status.dataset.error = String(isError);
+  const hadUndoItems = lastDeletedReadings.length > 0;
   lastDeletedReadings = undoItems;
+  if (undoItems.length > 0) {
+    void persistDeleteUndo(undoItems);
+  } else if (hadUndoItems) {
+    chrome.storage.session.remove(DELETE_UNDO_KEY).catch(() => {});
+  }
 
   if (undoItems.length > 0) {
     const undoButton = document.createElement("button");
@@ -1122,6 +1367,8 @@ function setStatus(message, isError = false, undoItems = []) {
     undoButton.type = "button";
     undoButton.dataset.action = "undo-delete";
     undoButton.dataset.id = undoItems.length === 1 ? undoItems[0].id : "multiple";
+    undoButton.setAttribute("aria-keyshortcuts", "Control+Z Meta+Z");
+    undoButton.title = "Atajo: Ctrl+Z / ⌘Z";
     undoButton.textContent = "Deshacer";
     elements.status.append(" ", undoButton);
   }

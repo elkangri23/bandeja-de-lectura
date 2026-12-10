@@ -47,7 +47,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       title: tab?.title?.trim() || hostnameFrom(url) || "Página guardada",
       excerpt
     });
-    await showBadge(result.duplicate ? "YA" : "✓");
+    await showBadge(result.duplicate && !result.reopened ? "YA" : "✓");
   } catch {
     await showBadge("!");
   }
@@ -60,7 +60,7 @@ chrome.commands.onCommand.addListener(async (command) => {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     if (!tab?.id) throw new Error("No se encontró la pestaña activa.");
     const result = await saveCurrentTab(tab.id);
-    await showBadge(result.duplicate ? "YA" : "✓");
+    await showBadge(result.duplicate && !result.reopened ? "YA" : "✓");
   } catch {
     await showBadge("!");
   }
@@ -124,7 +124,15 @@ async function saveCurrentTab(tabId) {
 function saveReading({ url, title, excerpt }) {
   return withReadingMutation((readings) => {
     const duplicate = readings.find((item) => item.url === url && item.excerpt === excerpt);
-    if (duplicate) return { changed: false, result: { duplicate: true, reading: duplicate } };
+    if (duplicate) {
+      if (!duplicate.read) return { changed: false, result: { duplicate: true, reading: duplicate } };
+      const reading = { ...duplicate, read: false, createdAt: Date.now() };
+      return {
+        changed: true,
+        readings: readings.map((item) => item.id === duplicate.id ? reading : item),
+        result: { duplicate: true, reopened: true, reading }
+      };
+    }
 
     const reading = {
       id: crypto.randomUUID(),

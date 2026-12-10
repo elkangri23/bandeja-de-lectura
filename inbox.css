@@ -111,6 +111,8 @@ body.inbox-page {
 .inbox-page.is-compact .excerpt, .inbox-page.is-compact .note-preview { margin-top: 5px; font-size: 11px; -webkit-line-clamp: 2; }
 .inbox-page.is-compact .reading-tags { gap: 4px; margin-top: 6px; }
 .inbox-page.is-compact .card-actions { gap: 11px; margin-top: 7px; }
+body.inbox-page.is-compact .excerpt.is-expanded,
+body.inbox-page.is-compact .note-preview.is-expanded { display: block; overflow: visible; -webkit-line-clamp: unset; }
 
 body.inbox-page.is-dark .density-toggle,
 body.inbox-page.is-dark .bulk-export-button,
