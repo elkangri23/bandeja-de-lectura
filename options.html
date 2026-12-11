@@ -58,14 +58,14 @@
         </div>
         <section class="import-preview" id="import-preview" aria-labelledby="import-preview-title" hidden>
           <h3 id="import-preview-title">Resumen antes de importar</h3>
-          <p id="import-preview-summary"></p>
+          <p id="import-preview-summary" tabindex="-1"></p>
           <div id="import-preview-samples" class="import-preview-samples" hidden>
             <h4>Ejemplos de lecturas nuevas</h4>
             <ul id="import-preview-items" class="import-preview-items"></ul>
           </div>
           <div class="backup-actions preview-actions">
-            <button class="button primary" id="confirm-import" type="button" disabled>Importar lecturas nuevas</button>
-            <button class="button secondary" id="cancel-import" type="button">Cancelar</button>
+            <button class="button primary" id="confirm-import" type="button" aria-keyshortcuts="Control+Enter Meta+Enter" disabled>Importar lecturas nuevas</button>
+            <button class="button secondary" id="cancel-import" type="button" aria-keyshortcuts="Escape">Cancelar</button>
           </div>
         </section>
         <p class="status" id="status" role="status" aria-live="polite"></p>

@@ -404,6 +404,9 @@ async function handleListAction(event) {
   }
   if (action === "edit") {
     editingId = id;
+    const reading = readings.find((item) => item.id === id);
+    const values = editableValuesForReading(reading || {});
+    editingDraft = { id, baseline: values, values, activeFieldName: "", selectionStart: null, selectionEnd: null };
     renderReadings();
     elements.list.querySelector("form[data-edit-form] input[name='title']")?.focus();
     return;
@@ -436,6 +439,7 @@ async function handleListAction(event) {
     } else {
       readings = readings.map((item) => item.id === id ? result.reading : item);
     }
+    pendingReadingActions.delete(actionKey);
     renderReadings();
     if (action === "delete" && editingDraft?.id === id) editingDraft = null;
     if (action === "delete" && lastDeletedReadings.length > 0) {
@@ -453,6 +457,14 @@ async function handleListAction(event) {
     await loadReadings();
   } finally {
     pendingReadingActions.delete(actionKey);
+    syncReadingActionDisabled(id);
+  }
+}
+
+function syncReadingActionDisabled(id) {
+  for (const button of elements.list.querySelectorAll("button[data-id]")) {
+    if (button.dataset.id !== id || !["toggle-read", "toggle-favorite", "delete"].includes(button.dataset.action)) continue;
+    button.disabled = pendingReadingActions.has(`${id}:${button.dataset.action}`);
   }
 }
 
@@ -878,11 +890,29 @@ async function handleEditSubmit(event) {
     setStatus("Usa hasta 10 etiquetas de un máximo de 32 caracteres cada una.", true);
     return;
   }
+  const baseline = editingDraft?.id === id
+    ? editingDraft.baseline
+    : editableValuesForReading(readings.find((item) => item.id === id) || {});
+  const changes = {};
+  for (const [name, value] of Object.entries({ title, url, excerpt, note })) {
+    if (value !== baseline[name]) changes[name] = value;
+  }
+  const baselineTags = parseTags(baseline.tags) || [];
+  if (JSON.stringify(tags) !== JSON.stringify(baselineTags)) changes.tags = tags;
+
+  if (Object.keys(changes).length === 0) {
+    editingId = null;
+    renderReadings();
+    if (editingDraft?.id === id) editingDraft = null;
+    focusEditButton(id);
+    setStatus("No había cambios que guardar.");
+    return;
+  }
   try {
     const result = await chrome.runtime.sendMessage({
       type: "update-reading",
       id,
-      changes: { title, url, excerpt, note, tags }
+      changes
     });
     if (!result?.ok) throw new Error(result?.error || "No se pudieron guardar los cambios.");
     readings = readings.map((item) => item.id === id ? result.reading : item);
@@ -1155,6 +1185,11 @@ function renderReadings() {
   const byStatus = byTag.filter(matchesActiveFilter);
   const matchingSearch = byTag.filter(matchesSearch);
   const filtered = byStatus.filter(matchesSearch).sort(compareReadings);
+  if (editingDraft?.activeFieldName && !filtered.slice(0, renderedLimit).some((item) => item.id === editingDraft.id)) {
+    editingDraft.activeFieldName = "";
+    editingDraft.selectionStart = null;
+    editingDraft.selectionEnd = null;
+  }
   renderFilterCounts(matchingSearch);
   visibleReadings = filtered;
   visiblePendingIds = filtered.filter((item) => !item.read).map((item) => item.id);
@@ -1277,7 +1312,7 @@ function renderReadings() {
 
 function captureEditingDraft() {
   const form = elements.list.querySelector("form[data-edit-form]");
-  if (!form) return;
+  if (!form || form.dataset.id !== editingId) return;
   const activeElement = document.activeElement;
   const activeField = form.contains(activeElement) ? activeElement : null;
   let selectionStart = null;
@@ -1288,6 +1323,9 @@ function captureEditingDraft() {
   }
   editingDraft = {
     id: form.dataset.id,
+    baseline: editingDraft?.id === form.dataset.id
+      ? editingDraft.baseline
+      : editableValuesForReading(readings.find((item) => item.id === form.dataset.id) || {}),
     values: Object.fromEntries(["title", "url", "excerpt", "note", "tags"].map((name) => [
       name,
       form.elements.namedItem(name).value
@@ -1295,6 +1333,16 @@ function captureEditingDraft() {
     activeFieldName: activeField?.name || "",
     selectionStart,
     selectionEnd
+  };
+}
+
+function editableValuesForReading(item) {
+  return {
+    title: item.title || "",
+    url: item.url || "",
+    excerpt: item.excerpt || "",
+    note: item.note || "",
+    tags: (item.tags || []).join(", ")
   };
 }
 
@@ -1595,6 +1643,7 @@ function createReadingCard(item, query) {
   favoriteButton.type = "button";
   favoriteButton.dataset.action = "toggle-favorite";
   favoriteButton.dataset.id = item.id;
+  favoriteButton.disabled = pendingReadingActions.has(`${item.id}:toggle-favorite`);
   favoriteButton.setAttribute("aria-pressed", String(item.favorite === true));
   favoriteButton.setAttribute("aria-label", item.favorite
     ? `Quitar «${readingLabel}» de favoritas`
@@ -1606,6 +1655,7 @@ function createReadingCard(item, query) {
   readButton.type = "button";
   readButton.dataset.action = "toggle-read";
   readButton.dataset.id = item.id;
+  readButton.disabled = pendingReadingActions.has(`${item.id}:toggle-read`);
   readButton.textContent = item.read ? "Marcar pendiente" : "Marcar leída";
   readButton.setAttribute("aria-label", item.read
     ? `Marcar «${readingLabel}» como pendiente`
@@ -1615,6 +1665,7 @@ function createReadingCard(item, query) {
   deleteButton.type = "button";
   deleteButton.dataset.action = "delete";
   deleteButton.dataset.id = item.id;
+  deleteButton.disabled = pendingReadingActions.has(`${item.id}:delete`);
   deleteButton.textContent = "Eliminar";
   deleteButton.setAttribute("aria-label", `Eliminar «${readingLabel}»`);
   actions.append(favoriteButton, editButton, readButton, deleteButton);

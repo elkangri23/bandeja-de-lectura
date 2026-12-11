@@ -50,6 +50,7 @@ elements.importDropzone.addEventListener("dragleave", handleImportDragLeave);
 elements.importDropzone.addEventListener("drop", handleImportDrop);
 elements.confirmImportButton.addEventListener("click", confirmImport);
 elements.cancelImportButton.addEventListener("click", cancelImport);
+document.addEventListener("keydown", handleImportPreviewShortcuts);
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
   if (changes[STORAGE_KEY]) {
@@ -237,6 +238,7 @@ async function prepareImport(droppedFile = null) {
     renderImportPreview(imported, current);
     elements.importPreview.hidden = false;
     setStatus("Revisa el resumen y confirma para importar.");
+    elements.importPreviewSummary.focus();
   } catch (error) {
     setStatus(error.message || "No se pudo leer la copia de seguridad.", true);
   } finally {
@@ -395,6 +397,7 @@ async function confirmImport() {
 }
 
 function cancelImport() {
+  if (elements.importDropzone.dataset.busy === "true") return;
   pendingImport = null;
   pendingImportCanFit = false;
   pendingImportSnapshot = null;
@@ -402,6 +405,20 @@ function cancelImport() {
   setStatus("Importación cancelada.");
   updateBusyState(false);
   elements.chooseImportButton.focus();
+}
+
+function handleImportPreviewShortcuts(event) {
+  if (elements.importPreview.hidden || elements.importDropzone.dataset.busy === "true") return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    cancelImport();
+    return;
+  }
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+    if (elements.confirmImportButton.disabled) return;
+    event.preventDefault();
+    void confirmImport();
+  }
 }
 
 function normalizeReading(value) {
