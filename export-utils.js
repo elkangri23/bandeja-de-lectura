@@ -35,21 +35,23 @@ function createMarkdownBackup(readings) {
 }
 
 function createCsvBackup(readings) {
-  const headers = ["Título", "URL", "Fragmento", "Nota", "Etiquetas", "Favorita", "Leída", "Fecha de guardado"];
+  const tagHeaders = Array.from({ length: MAX_TAGS_PER_READING }, (_value, index) => `Etiqueta ${index + 1}`);
+  const headers = ["Título", "URL", "Fragmento", "Nota", "Favorita", "Leída", "Fecha de guardado", ...tagHeaders];
   const rows = readings.map((item) => {
     const timestamp = Number(item.createdAt);
     const date = Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15
       ? new Date(timestamp).toISOString()
       : "";
+    const tagValues = Array.from({ length: MAX_TAGS_PER_READING }, (_value, index) => item.tags?.[index] || "");
     return [
       item.title || item.url,
       item.url,
       item.excerpt || "",
       item.note || "",
-      Array.isArray(item.tags) ? item.tags.join(", ") : "",
       item.favorite ? "Sí" : "No",
       item.read ? "Sí" : "No",
-      date
+      date,
+      ...tagValues
     ];
   });
   const csv = [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
@@ -58,7 +60,7 @@ function createCsvBackup(readings) {
 
 function csvCell(value) {
   let text = String(value ?? "");
-  if (/^[\t\r\n ]*[=+\-@]/.test(text)) text = `'${text}`;
+  if (/^[\t\r\n ]*'*[\t\r\n ]*[=+\-@]/.test(text)) text = `'${text}`;
   return `"${text.replace(/"/g, '""')}"`;
 }
 

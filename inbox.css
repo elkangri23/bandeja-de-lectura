@@ -1,6 +1,6 @@
 body.inbox-page {
   width: 100%;
-  min-width: 360px;
+  min-width: 0;
   min-height: 100vh;
   max-height: none;
   background: #f7f8f5;
@@ -100,6 +100,14 @@ body.inbox-page {
 @media (max-width: 560px) {
   .inbox-page .app { padding: 26px 18px; }
   .inbox-page h1 { font-size: 27px; }
+}
+
+@media (max-width: 380px) {
+  .inbox-page .app { padding: 20px 12px; }
+  .inbox-page .topbar-actions { gap: 5px; }
+  .inbox-page .filter-button { padding-inline: 8px; }
+  .inbox-page .sort-control { min-width: 0; }
+  .inbox-page .sort-control select { max-width: 100%; }
 }
 
 .inbox-page.is-compact .reading-list {

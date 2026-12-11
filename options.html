@@ -53,9 +53,16 @@
           <button class="button secondary" id="choose-import" type="button">Importar copia</button>
           <input id="import-file" type="file" accept=".json,.csv,application/json,text/csv" hidden>
         </div>
+        <div class="import-dropzone" id="import-dropzone" role="region" aria-label="Zona para soltar una copia JSON o CSV">
+          También puedes arrastrar aquí una copia JSON o CSV
+        </div>
         <section class="import-preview" id="import-preview" aria-labelledby="import-preview-title" hidden>
           <h3 id="import-preview-title">Resumen antes de importar</h3>
           <p id="import-preview-summary"></p>
+          <div id="import-preview-samples" class="import-preview-samples" hidden>
+            <h4>Ejemplos de lecturas nuevas</h4>
+            <ul id="import-preview-items" class="import-preview-items"></ul>
+          </div>
           <div class="backup-actions preview-actions">
             <button class="button primary" id="confirm-import" type="button" disabled>Importar lecturas nuevas</button>
             <button class="button secondary" id="cancel-import" type="button">Cancelar</button>
@@ -69,7 +76,7 @@
         <p><strong>Privado y local.</strong> La bandeja no se envía a ningún servidor. El archivo de copia puede contener las direcciones y los fragmentos que guardaste; consérvalo en un lugar privado.</p>
       </section>
 
-      <footer>Formato de copia: JSON · Versión 1 · El espacio de guardado está reservado para mantener margen en el almacenamiento local.</footer>
+      <footer>Extensión <span id="extension-version">—</span> · Formato de copia: JSON · Versión 1 · El espacio de guardado está reservado para mantener margen en el almacenamiento local.</footer>
     </main>
     <script src="storage-limits.js"></script>
     <script src="export-utils.js"></script>

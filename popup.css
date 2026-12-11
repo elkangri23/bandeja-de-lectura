@@ -144,6 +144,7 @@ h1 { margin: 0; font-size: 25px; letter-spacing: -.04em; }
 .domain-filter { max-width: 70%; padding: 0; overflow: hidden; border: 0; color: inherit; background: transparent; cursor: pointer; font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .domain-filter:hover { color: #355c45; text-decoration: underline; }
 .domain-filter:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.reading-heading { margin: 0; font-size: inherit; font-weight: inherit; }
 .reading-title { display: block; margin-top: 6px; color: #29372d; font-size: 13px; font-weight: 650; line-height: 1.35; text-decoration: none; }
 .reading-title:hover { color: #355c45; text-decoration: underline; }
 .search-match { padding: 0 1px; border-radius: 2px; color: #473b16; background: #ffe9a3; }
@@ -157,8 +158,10 @@ h1 { margin: 0; font-size: 25px; letter-spacing: -.04em; }
 .reading-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 .tag-chip { padding: 3px 7px; border: 1px solid #e3e9e1; border-radius: 12px; color: #5c705f; background: #f3f6f1; cursor: pointer; font-size: 9px; }
 .tag-chip:hover { border-color: #b7cbb9; background: #eaf0e8; }
+.tag-chip[aria-pressed="true"] { border-color: #b7cbb9; color: #355c45; background: #eaf0e8; }
 .card-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 9px; }
 .text-button { padding: 2px 0; border: 0; color: #526e59; background: transparent; cursor: pointer; font-size: 10px; font-weight: 650; }
+.text-button:disabled { cursor: wait; opacity: .55; }
 .text-button:hover { text-decoration: underline; }
 .text-button.edit { color: #64746a; }
 .text-button.favorite { color: #a37a2e; font-size: 15px; line-height: 1; }
@@ -238,6 +241,7 @@ body.is-dark .text-button.favorite[aria-pressed="true"] { color: #e5bf5d; }
 body.is-dark .expand-text-button { color: #b8d2ba; }
 body.is-dark .search-shortcut,
 body.is-dark .tag-chip { border-color: #3a473c; color: #bfd0c0; background: #2a342c; }
+body.is-dark .tag-chip[aria-pressed="true"] { border-color: #4b6250; color: #d8ead8; background: #2c3b2e; }
 body.is-dark .reading-title,
 body.is-dark .empty-state strong { color: #e4ebe4; }
 body.is-dark .search-match { color: #f3e8c1; background: #65562a; }

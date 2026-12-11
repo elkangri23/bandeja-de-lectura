@@ -3,9 +3,11 @@ const VIEW_SETTINGS_KEY = "viewSettings";
 const BACKUP_FORMAT = "bandeja-de-lectura";
 const BACKUP_VERSION = 1;
 const MAX_IMPORT_BYTES = 12 * 1024 * 1024;
+const MAX_CSV_COLUMNS = 32;
 
 const elements = {
   themeToggle: document.querySelector("#theme-toggle"),
+  extensionVersion: document.querySelector("#extension-version"),
   totalCount: document.querySelector("#total-count"),
   pendingCount: document.querySelector("#pending-count"),
   readCount: document.querySelector("#read-count"),
@@ -20,27 +22,40 @@ const elements = {
   exportCsvButton: document.querySelector("#export-csv"),
   chooseImportButton: document.querySelector("#choose-import"),
   importFile: document.querySelector("#import-file"),
+  importDropzone: document.querySelector("#import-dropzone"),
   importPreview: document.querySelector("#import-preview"),
   importPreviewSummary: document.querySelector("#import-preview-summary"),
+  importPreviewSamples: document.querySelector("#import-preview-samples"),
+  importPreviewItems: document.querySelector("#import-preview-items"),
   confirmImportButton: document.querySelector("#confirm-import"),
   cancelImportButton: document.querySelector("#cancel-import"),
   status: document.querySelector("#status")
 };
 
+elements.extensionVersion.textContent = chrome.runtime.getManifest().version;
+
 let pendingImport = null;
 let pendingImportCanFit = false;
+let pendingImportSnapshot = null;
 
 elements.exportButton.addEventListener("click", exportBackup);
 elements.themeToggle.addEventListener("click", toggleTheme);
 elements.exportMarkdownButton.addEventListener("click", exportMarkdown);
 elements.exportCsvButton.addEventListener("click", exportCsv);
 elements.chooseImportButton.addEventListener("click", () => elements.importFile.click());
-elements.importFile.addEventListener("change", prepareImport);
+elements.importFile.addEventListener("change", () => void prepareImport());
+elements.importDropzone.addEventListener("dragenter", handleImportDragEnter);
+elements.importDropzone.addEventListener("dragover", handleImportDragOver);
+elements.importDropzone.addEventListener("dragleave", handleImportDragLeave);
+elements.importDropzone.addEventListener("drop", handleImportDrop);
 elements.confirmImportButton.addEventListener("click", confirmImport);
 elements.cancelImportButton.addEventListener("click", cancelImport);
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
-  if (changes[STORAGE_KEY]) void updateStorageSummary();
+  if (changes[STORAGE_KEY]) {
+    void updateStorageSummary();
+    void refreshPendingImportPreview();
+  }
   if (changes[VIEW_SETTINGS_KEY]) applyTheme(changes[VIEW_SETTINGS_KEY].newValue?.darkMode === true);
 });
 
@@ -184,8 +199,8 @@ async function exportCsv() {
   }
 }
 
-async function prepareImport() {
-  const file = elements.importFile.files?.[0];
+async function prepareImport(droppedFile = null) {
+  const file = droppedFile || elements.importFile.files?.[0];
   elements.importFile.value = "";
   if (!file) return;
 
@@ -193,12 +208,16 @@ async function prepareImport() {
   setStatus("");
   pendingImport = null;
   pendingImportCanFit = false;
+  pendingImportSnapshot = null;
   elements.importPreview.hidden = true;
 
   try {
     if (file.size > MAX_IMPORT_BYTES) throw new Error("El archivo supera el límite de 12 MB.");
     let imported;
-    if (file.name.toLocaleLowerCase("es").endsWith(".csv") || file.type === "text/csv") {
+    const isCsv = file.name.toLocaleLowerCase("es").endsWith(".csv") || file.type === "text/csv";
+    const isJson = file.name.toLocaleLowerCase("es").endsWith(".json") || file.type === "application/json";
+    if (!isCsv && !isJson) throw new Error("Selecciona una copia JSON o CSV.");
+    if (isCsv) {
       imported = parseCsvBackup(await file.text());
     } else {
       const backup = JSON.parse(await file.text());
@@ -215,42 +234,8 @@ async function prepareImport() {
 
     const stored = await chrome.storage.local.get(STORAGE_KEY);
     const current = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
-    const existingKeys = new Set(current.map((item) => itemKey(item.url, item.excerpt)));
-    const newReadings = [];
-    let newCount = 0;
-    let duplicateCount = 0;
-    for (const item of imported) {
-      const key = itemKey(item.url, item.excerpt);
-      if (existingKeys.has(key)) {
-        duplicateCount += 1;
-      } else {
-        existingKeys.add(key);
-        newReadings.push(item);
-        newCount += 1;
-      }
-    }
-    const favoriteCount = imported.filter((item) => item.favorite).length;
-    const readCount = imported.filter((item) => item.read).length;
-    const projectedCount = current.length + newCount;
-    const projectedBytes = new TextEncoder().encode(JSON.stringify([...newReadings, ...current])).length;
-    const countCanFit = projectedCount <= MAX_READINGS;
-    const storageCanFit = projectedBytes <= MAX_STORAGE_BYTES;
     pendingImport = imported;
-    pendingImportCanFit = countCanFit && storageCanFit;
-    elements.importPreviewSummary.textContent = [
-      `${imported.length} ${imported.length === 1 ? "lectura en la copia" : "lecturas en la copia"}.`,
-      `${newCount} nuevas y ${duplicateCount} ${duplicateCount === 1 ? "duplicada" : "duplicadas"}.`,
-      `${favoriteCount} favoritas y ${readCount} marcadas como leídas.`,
-      `Tras la fusión ocuparía ${formatBytes(projectedBytes)} de ${formatBytes(MAX_STORAGE_BYTES)}.`,
-      !countCanFit
-        ? `No se puede importar porque se superaría el límite de ${MAX_READINGS} lecturas.`
-        : !storageCanFit
-          ? "No se puede importar porque se superaría el espacio de guardado reservado."
-          : "Las nuevas se añadirán y las repetidas se omitirán."
-    ].join(" ");
-    elements.confirmImportButton.textContent = newCount > 0
-      ? `Importar ${newCount} ${newCount === 1 ? "lectura nueva" : "lecturas nuevas"}`
-      : "No hay lecturas nuevas";
+    renderImportPreview(imported, current);
     elements.importPreview.hidden = false;
     setStatus("Revisa el resumen y confirma para importar.");
   } catch (error) {
@@ -260,16 +245,142 @@ async function prepareImport() {
   }
 }
 
+function renderImportPreview(imported, current) {
+  const existingKeys = new Set(current.map((item) => itemKey(item.url, item.excerpt)));
+  const newReadings = [];
+  let duplicateCount = 0;
+  for (const item of imported) {
+    const key = itemKey(item.url, item.excerpt);
+    if (existingKeys.has(key)) {
+      duplicateCount += 1;
+    } else {
+      existingKeys.add(key);
+      newReadings.push(item);
+    }
+  }
+  const newCount = newReadings.length;
+  const favoriteCount = imported.filter((item) => item.favorite).length;
+  const readCount = imported.filter((item) => item.read).length;
+  const projectedCount = current.length + newCount;
+  const projectedBytes = new TextEncoder().encode(JSON.stringify([...newReadings, ...current])).length;
+  const countCanFit = projectedCount <= MAX_READINGS;
+  const storageCanFit = projectedBytes <= MAX_STORAGE_BYTES;
+  pendingImportCanFit = countCanFit && storageCanFit;
+  pendingImportSnapshot = JSON.stringify(current);
+  elements.importPreviewSummary.textContent = [
+    `${imported.length} ${imported.length === 1 ? "lectura en la copia" : "lecturas en la copia"}.`,
+    `${newCount} nuevas y ${duplicateCount} ${duplicateCount === 1 ? "duplicada" : "duplicadas"}.`,
+    `${favoriteCount} favoritas y ${readCount} marcadas como leídas.`,
+    `Tras la fusión ocuparía ${formatBytes(projectedBytes)} de ${formatBytes(MAX_STORAGE_BYTES)}.`,
+    !countCanFit
+      ? `No se puede importar porque se superaría el límite de ${MAX_READINGS} lecturas.`
+      : !storageCanFit
+        ? "No se puede importar porque se superaría el espacio de guardado reservado."
+        : "Las nuevas se añadirán y las repetidas se omitirán."
+  ].join(" ");
+  renderImportPreviewItems(newReadings);
+  elements.confirmImportButton.textContent = newCount > 0
+    ? `Importar ${newCount} ${newCount === 1 ? "lectura nueva" : "lecturas nuevas"}`
+    : "No hay lecturas nuevas";
+}
+
+async function refreshPendingImportPreview() {
+  if (
+    !pendingImport || !pendingImportSnapshot || elements.importPreview.hidden ||
+    elements.importDropzone.dataset.busy === "true"
+  ) return;
+  const importBeingReviewed = pendingImport;
+  try {
+    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    if (
+      pendingImport !== importBeingReviewed || elements.importPreview.hidden ||
+      elements.importDropzone.dataset.busy === "true"
+    ) return;
+    const current = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
+    if (JSON.stringify(current) === pendingImportSnapshot) return;
+    renderImportPreview(importBeingReviewed, current);
+    setStatus("La bandeja cambió. El resumen se actualizó; revísalo antes de importar.");
+  } catch {
+    setStatus("No se pudo actualizar el resumen de importación.", true);
+  }
+}
+
+function handleImportDragEnter(event) {
+  event.preventDefault();
+  if (elements.importDropzone.dataset.busy === "true") return;
+  elements.importDropzone.classList.add("is-dragging");
+}
+
+function handleImportDragOver(event) {
+  event.preventDefault();
+  if (elements.importDropzone.dataset.busy === "true") {
+    event.dataTransfer.dropEffect = "none";
+    return;
+  }
+  event.dataTransfer.dropEffect = "copy";
+  elements.importDropzone.classList.add("is-dragging");
+}
+
+function handleImportDragLeave(event) {
+  if (!elements.importDropzone.contains(event.relatedTarget)) {
+    elements.importDropzone.classList.remove("is-dragging");
+  }
+}
+
+function handleImportDrop(event) {
+  event.preventDefault();
+  elements.importDropzone.classList.remove("is-dragging");
+  if (elements.importDropzone.dataset.busy === "true") return;
+  const files = [...(event.dataTransfer?.files || [])];
+  if (files.length !== 1) {
+    setStatus("Suelta un solo archivo JSON o CSV cada vez.", true);
+    return;
+  }
+  void prepareImport(files[0]);
+}
+
+function renderImportPreviewItems(readings) {
+  elements.importPreviewItems.replaceChildren();
+  elements.importPreviewSamples.hidden = readings.length === 0;
+  const examples = readings.slice(0, 3);
+
+  for (const item of examples) {
+    const row = document.createElement("li");
+    const title = document.createElement("strong");
+    const domain = document.createElement("span");
+    title.textContent = item.title || item.url;
+    domain.textContent = new URL(item.url).hostname;
+    row.append(title, domain);
+    elements.importPreviewItems.append(row);
+  }
+
+  if (readings.length > examples.length) {
+    const remaining = document.createElement("li");
+    remaining.className = "preview-more";
+    remaining.textContent = `Y ${formatCount(readings.length - examples.length)} lecturas nuevas más`;
+    elements.importPreviewItems.append(remaining);
+  }
+}
+
 async function confirmImport() {
   if (!pendingImport || !pendingImportCanFit) return;
   setBusy(true);
   setStatus("Importando la copia…");
 
   try {
+    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    const current = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
+    if (JSON.stringify(current) !== pendingImportSnapshot) {
+      renderImportPreview(pendingImport, current);
+      setStatus("La bandeja cambió desde que preparaste la copia. Revisa el resumen actualizado y confirma otra vez.");
+      return;
+    }
+
     const result = await chrome.runtime.sendMessage({ type: "import-readings", readings: pendingImport });
     if (!result?.ok) throw new Error(result?.error || "No se pudo importar la copia.");
     pendingImport = null;
     pendingImportCanFit = false;
+    pendingImportSnapshot = null;
     elements.importPreview.hidden = true;
     setStatus(result.addedCount === 0
       ? `No se añadieron lecturas; ${result.duplicateCount} ${result.duplicateCount === 1 ? "ya estaba guardada" : "ya estaban guardadas"}.`
@@ -284,26 +395,29 @@ async function confirmImport() {
 function cancelImport() {
   pendingImport = null;
   pendingImportCanFit = false;
+  pendingImportSnapshot = null;
   elements.importPreview.hidden = true;
   setStatus("Importación cancelada.");
   updateBusyState(false);
 }
 
 function normalizeReading(value) {
-  if (!value || typeof value !== "object" || typeof value.url !== "string" || !isWebUrl(value.url)) return null;
+  if (!value || typeof value !== "object" || typeof value.url !== "string") return null;
+  const url = value.url.trim();
+  if (!isWebUrl(url)) return null;
   if (typeof value.title !== "string" || typeof value.excerpt !== "string") return null;
   if (value.note !== undefined && typeof value.note !== "string") return null;
   if (value.favorite !== undefined && typeof value.favorite !== "boolean") return null;
-  if (value.tags !== undefined && (!Array.isArray(value.tags) || value.tags.length > 10 || value.tags.some((tag) => typeof tag !== "string" || tag.trim().length > 32))) return null;
-  if (value.url.length > 4096 || value.title.length > 500 || value.excerpt.length > 500) return null;
+  if (value.tags !== undefined && (!Array.isArray(value.tags) || value.tags.length > MAX_TAGS_PER_READING || value.tags.some((tag) => typeof tag !== "string" || tag.trim().length > MAX_TAG_LENGTH))) return null;
+  if (url.length > 4096 || value.title.length > 500 || value.excerpt.length > 500) return null;
   if ((value.note || "").length > 2000) return null;
 
   const timestamp = Number(value.createdAt);
   const createdAt = Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15 ? timestamp : Date.now();
   return {
     id: crypto.randomUUID(),
-    url: value.url,
-    title: value.title.trim() || new URL(value.url).hostname,
+    url,
+    title: value.title.trim() || new URL(url).hostname,
     excerpt: value.excerpt.trim(),
     note: (value.note || "").trim(),
     tags: normalizeTags(value.tags),
@@ -322,6 +436,8 @@ function parseCsvBackup(text) {
 
   const headers = rows.shift().map(normalizeCsvHeader);
   const indexes = new Map(headers.map((header, index) => [header, index]));
+  const tagIndexes = Array.from({ length: MAX_TAGS_PER_READING }, (_value, index) => indexes.get(`etiqueta ${index + 1}`))
+    .filter((index) => index !== undefined);
   if (!indexes.has("url")) throw new Error("El CSV debe incluir una columna URL.");
   if (!indexes.has("titulo")) throw new Error("El CSV debe incluir una columna Título.");
 
@@ -346,7 +462,9 @@ function parseCsvBackup(text) {
       title: value("titulo"),
       excerpt: value("fragmento"),
       note: value("nota"),
-      tags: value("etiquetas").split(",").map((tag) => tag.trim()).filter(Boolean),
+      tags: tagIndexes.length > 0
+        ? tagIndexes.map((index) => restoreCsvCell(row[index] || "").trim()).filter(Boolean)
+        : value("etiquetas").split(",").map((tag) => tag.trim()).filter(Boolean),
       favorite: parseCsvBoolean(value("favorita"), "Favorita", rowIndex + 2),
       read: parseCsvBoolean(value("leida"), "Leída", rowIndex + 2),
       createdAt
@@ -359,6 +477,25 @@ function parseCsvRows(text, delimiter) {
   let row = [];
   let field = "";
   let inQuotes = false;
+
+  function pushField() {
+    if (row.length >= MAX_CSV_COLUMNS) {
+      throw new Error(`El CSV supera el límite de ${MAX_CSV_COLUMNS} columnas.`);
+    }
+    row.push(field);
+    field = "";
+  }
+
+  function pushRow() {
+    pushField();
+    if (row.some((value) => value.trim() !== "")) {
+      if (rows.length >= MAX_READINGS + 1) {
+        throw new Error(`El CSV supera el límite de ${MAX_READINGS} lecturas.`);
+      }
+      rows.push(row);
+    }
+    row = [];
+  }
 
   for (let index = 0; index < text.length; index += 1) {
     const character = text[index];
@@ -374,14 +511,10 @@ function parseCsvRows(text, delimiter) {
     } else if (character === '"' && field.length === 0) {
       inQuotes = true;
     } else if (character === delimiter) {
-      row.push(field);
-      field = "";
+      pushField();
     } else if (character === "\n" || character === "\r") {
       if (character === "\r" && text[index + 1] === "\n") index += 1;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
+      pushRow();
     } else {
       field += character;
     }
@@ -389,8 +522,7 @@ function parseCsvRows(text, delimiter) {
 
   if (inQuotes) throw new Error("El CSV contiene una celda con comillas sin cerrar.");
   if (field.length > 0 || row.length > 0) {
-    row.push(field);
-    rows.push(row);
+    pushRow();
   }
   return rows;
 }
@@ -400,7 +532,7 @@ function normalizeCsvHeader(value) {
 }
 
 function restoreCsvCell(value) {
-  return value.replace(/^'(?=[\t\r\n ]*[=+\-@])/, "");
+  return value.replace(/^'(?=[\t\r\n ]*'*[\t\r\n ]*[=+\-@])/, "");
 }
 
 function parseCsvBoolean(value, column, rowNumber) {
@@ -434,6 +566,7 @@ function updateBusyState(isBusy) {
   elements.chooseImportButton.disabled = isBusy;
   elements.confirmImportButton.disabled = isBusy || !pendingImport || !pendingImportCanFit || pendingImport.length === 0;
   elements.cancelImportButton.disabled = isBusy;
+  elements.importDropzone.dataset.busy = String(isBusy);
 }
 
 function setStatus(message, isError = false) {

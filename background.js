@@ -205,8 +205,8 @@ function addTagToReadings(ids, value) {
   }
   if (typeof value !== "string") return Promise.reject(new Error("La etiqueta no es válida."));
   const tag = value.trim().toLocaleLowerCase("es");
-  if (!tag || tag.length > 32 || tag.includes(",")) {
-    return Promise.reject(new Error("La etiqueta debe tener entre 1 y 32 caracteres y no contener comas."));
+  if (!tag || tag.length > MAX_TAG_LENGTH || tag.includes(",")) {
+    return Promise.reject(new Error(`La etiqueta debe tener entre 1 y ${MAX_TAG_LENGTH} caracteres y no contener comas.`));
   }
 
   const selectedIds = new Set(ids);
@@ -222,7 +222,7 @@ function addTagToReadings(ids, value) {
         alreadyTaggedCount += 1;
         return item;
       }
-      if (tags.length >= 10) {
+      if (tags.length >= MAX_TAGS_PER_READING) {
         skippedCount += 1;
         return item;
       }
@@ -245,8 +245,8 @@ function removeTagFromReadings(ids, value) {
   }
   if (typeof value !== "string") return Promise.reject(new Error("La etiqueta no es válida."));
   const tag = value.trim().toLocaleLowerCase("es");
-  if (!tag || tag.length > 32) {
-    return Promise.reject(new Error("La etiqueta debe tener entre 1 y 32 caracteres."));
+  if (!tag || tag.length > MAX_TAG_LENGTH) {
+    return Promise.reject(new Error(`La etiqueta debe tener entre 1 y ${MAX_TAG_LENGTH} caracteres.`));
   }
 
   const selectedIds = new Set(ids);
@@ -411,20 +411,22 @@ function withReadingMutation(mutate) {
 }
 
 function normalizeReading(value, newId = false) {
-  if (!value || typeof value !== "object" || typeof value.url !== "string" || !isWebUrl(value.url)) return null;
+  if (!value || typeof value !== "object" || typeof value.url !== "string") return null;
+  const url = value.url.trim();
+  if (!isWebUrl(url)) return null;
   if (typeof value.title !== "string" || typeof value.excerpt !== "string") return null;
   if (value.note !== undefined && typeof value.note !== "string") return null;
   const note = value.note || "";
   const tags = normalizeTags(value.tags);
   if (tags === null) return null;
-  if (value.url.length > 4096 || value.title.length > 500 || value.excerpt.length > MAX_EXCERPT_LENGTH || note.length > MAX_NOTE_LENGTH) return null;
+  if (url.length > 4096 || value.title.length > 500 || value.excerpt.length > MAX_EXCERPT_LENGTH || note.length > MAX_NOTE_LENGTH) return null;
 
   const timestamp = Number(value.createdAt);
   const createdAt = Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15 ? timestamp : Date.now();
   return {
     id: !newId && typeof value.id === "string" ? value.id : crypto.randomUUID(),
-    url: value.url,
-    title: value.title.trim() || hostnameFrom(value.url),
+    url,
+    title: value.title.trim() || hostnameFrom(url),
     excerpt: value.excerpt.trim(),
     note: note.trim(),
     tags,
@@ -436,7 +438,7 @@ function normalizeReading(value, newId = false) {
 
 function normalizeTags(values) {
   if (values === undefined) return [];
-  if (!Array.isArray(values) || values.length > 10 || values.some((tag) => typeof tag !== "string" || tag.trim().length > 32)) {
+  if (!Array.isArray(values) || values.length > MAX_TAGS_PER_READING || values.some((tag) => typeof tag !== "string" || tag.trim().length > MAX_TAG_LENGTH)) {
     return null;
   }
 

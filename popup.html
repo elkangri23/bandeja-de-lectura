@@ -28,7 +28,7 @@
       <p class="status" id="status" role="status" aria-live="polite"></p>
 
       <label class="search-box">
-        <span class="visually-hidden">Buscar en la bandeja (atajos: / o Ctrl+F/⌘F; Enter abre el primer resultado)</span>
+        <span class="visually-hidden">Buscar en la bandeja (atajos: / o Ctrl+F/⌘F; Enter abre el primer resultado visible)</span>
         <span class="search-icon" aria-hidden="true">⌕</span>
         <input id="search" type="search" placeholder="Buscar lecturas…" autocomplete="off">
         <kbd class="search-shortcut" aria-hidden="true">/</kbd>
@@ -56,6 +56,7 @@
           <select id="date-filter" aria-label="Filtrar por antigüedad">
             <option value="all">Cualquier fecha</option>
             <option value="today">Hoy</option>
+            <option value="yesterday">Ayer</option>
             <option value="week">Últimos 7 días</option>
             <option value="month">Últimos 30 días</option>
             <option value="middle">Entre 31 y 90 días</option>
@@ -69,7 +70,7 @@
       <nav class="tag-filters site-filter" id="site-filter" aria-label="Filtro por sitio" hidden></nav>
       <nav class="tag-filters" id="tag-filters" aria-label="Filtrar por etiqueta" hidden></nav>
 
-      <p class="results-summary" id="results-summary" aria-live="polite"></p>
+      <p class="results-summary" id="results-summary" aria-live="polite" aria-atomic="true"></p>
       <section class="reading-list" id="reading-list" aria-label="Lecturas guardadas"></section>
       <button class="show-more-button" id="show-more-readings" type="button" hidden>Mostrar más lecturas</button>
       <button class="full-inbox-button" id="open-inbox" type="button">Abrir bandeja completa <span aria-hidden="true">↗</span></button>
@@ -77,7 +78,7 @@
         <summary>Atajos de teclado</summary>
         <ul>
           <li><span>Buscar</span><span><kbd>/</kbd> o <kbd>Ctrl+F</kbd>/<kbd>⌘F</kbd></span></li>
-          <li><span>Abrir primer resultado</span><kbd>Enter</kbd></li>
+          <li><span>Abrir primer resultado visible</span><kbd>Enter</kbd></li>
           <li><span>Guardar página actual</span><kbd>Ctrl+S</kbd>/<kbd>⌘S</kbd></li>
           <li><span>Guardar edición</span><kbd>Ctrl+Enter</kbd>/<kbd>⌘Enter</kbd></li>
           <li><span>Deshacer eliminación</span><kbd>Ctrl+Z</kbd>/<kbd>⌘Z</kbd></li>
@@ -86,6 +87,8 @@
       </details>
       <footer>Se guarda en este navegador</footer>
     </main>
+    <datalist id="tag-suggestions"></datalist>
+    <script src="storage-limits.js"></script>
     <script src="export-utils.js"></script>
     <script src="popup.js"></script>
   </body>

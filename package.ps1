@@ -6,6 +6,10 @@ $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 
 $fileNames = @(
   "manifest.json",
+  "icons/icon16.png",
+  "icons/icon32.png",
+  "icons/icon48.png",
+  "icons/icon128.png",
   "storage-limits.js",
   "export-utils.js",
   "background.js",
