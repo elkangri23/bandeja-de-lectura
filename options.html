@@ -44,17 +44,18 @@
         <div class="panel-copy">
           <p class="panel-kicker">PORTABILIDAD</p>
           <h2 id="backup-title">Copia de seguridad</h2>
-          <p>Descarga una copia JSON para restaurar o transferir la bandeja, una versión Markdown para leerla en otras aplicaciones o un CSV para abrirlo en una hoja de cálculo. Puedes importar copias JSON o CSV; la fusión añade lecturas nuevas y conserva las que ya tienes.</p>
+          <p>Descarga una copia JSON para restaurar o transferir la bandeja, una versión Markdown para leerla en otras aplicaciones o un CSV o TSV para abrirlo en una hoja de cálculo. Puedes importar copias JSON, CSV, TSV o texto tabulado de Excel; la fusión añade lecturas nuevas y conserva las que ya tienes.</p>
         </div>
         <div class="backup-actions">
           <button class="button primary" id="export-backup" type="button">Descargar copia</button>
           <button class="button secondary" id="export-markdown" type="button">Exportar Markdown</button>
           <button class="button secondary" id="export-csv" type="button">Exportar CSV</button>
+          <button class="button secondary" id="export-tsv" type="button">Exportar TSV</button>
           <button class="button secondary" id="choose-import" type="button">Importar copia</button>
-          <input id="import-file" type="file" accept=".json,.csv,application/json,text/csv" hidden>
+          <input id="import-file" type="file" accept=".json,.csv,.tsv,.txt,application/json,text/csv,text/tab-separated-values,text/plain" hidden>
         </div>
-        <div class="import-dropzone" id="import-dropzone" role="region" aria-label="Zona para soltar una copia JSON o CSV">
-          También puedes arrastrar aquí una copia JSON o CSV
+        <div class="import-dropzone" id="import-dropzone" role="region" aria-label="Zona para soltar una copia JSON, CSV, TSV o texto tabulado">
+          También puedes arrastrar aquí una copia JSON, CSV, TSV o texto tabulado
         </div>
         <section class="import-preview" id="import-preview" aria-labelledby="import-preview-title" hidden>
           <h3 id="import-preview-title">Resumen antes de importar</h3>

@@ -17,6 +17,7 @@ body {
 }
 
 button, input { font: inherit; }
+button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
 
 .app { padding: 22px 20px 14px; }
 
@@ -258,3 +259,14 @@ body.is-dark .edit-field input:focus,
 body.is-dark .edit-field textarea:focus { border-color: #70917a; }
 body.is-dark .search-box:focus-within { box-shadow: 0 0 0 3px #2c3b2e; }
 body.is-dark .reading-list { scrollbar-color: #4a574c transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

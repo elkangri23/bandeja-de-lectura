@@ -11,6 +11,7 @@ const MAX_TAG_INPUT_LENGTH = MAX_TAGS_PER_READING * MAX_TAG_LENGTH + (MAX_TAGS_P
 const SORT_OPTIONS = ["newest", "oldest", "title", "favorites", "site"];
 const FILTER_LABELS = { all: "Todas", pending: "Pendientes", read: "Leídas", favorite: "Favoritas" };
 const DATE_FILTERS = ["all", "today", "yesterday", "week", "month", "middle", "quarter", "older", "older90"];
+const readingSearchIndex = new WeakMap();
 
 const elements = {
   count: document.querySelector("#reading-count"),
@@ -49,8 +50,14 @@ const elements = {
 
 let readings = [];
 let readingsLoaded = false;
+let readingsChangeVersion = 0;
+let viewSettingsChangeVersion = 0;
+let deleteUndoChangeVersion = 0;
 const pendingReadingActions = new Set();
+const pendingEditSaves = new Set();
 const pendingBulkActions = new Set();
+const pendingPreferenceWrites = new Set();
+const openingReadingUrls = new Set();
 let activeFilter = "all";
 let activeTag = "";
 let activeUntagged = false;
@@ -64,6 +71,7 @@ let editingDraft = null;
 let lastDeletedReadings = [];
 let undoInProgress = false;
 const expandedReadingTexts = new Set();
+const collapsedSearchTexts = new Set();
 let visiblePendingIds = [];
 let visiblePendingUrls = [];
 let openingPending = false;
@@ -99,21 +107,41 @@ elements.openNextPendingButton?.addEventListener("click", openNextPending);
 elements.openPreviousPendingButton?.addEventListener("click", openPreviousPending);
 elements.toggleVisibleFavoritesButton?.addEventListener("click", updateVisibleFavorites);
 elements.showMoreButton?.addEventListener("click", showMoreReadings);
+elements.list.addEventListener("click", handleReadingTitleClick);
+elements.list.addEventListener("auxclick", handleReadingTitleClick);
 elements.list.addEventListener("click", handleListAction);
 elements.list.addEventListener("submit", handleEditSubmit);
 elements.status.addEventListener("click", handleStatusAction);
 document.addEventListener("keydown", handleKeyboardShortcuts);
 chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === "session" && changes[DELETE_UNDO_KEY]) {
+    deleteUndoChangeVersion += 1;
+    const deleted = changes[DELETE_UNDO_KEY].newValue;
+    if (Array.isArray(deleted) && deleted.length > 0) {
+      if (!sameUndoItems(lastDeletedReadings, deleted)) {
+        setStatus(
+          `${deleted.length} ${deleted.length === 1 ? "lectura eliminada" : "lecturas eliminadas"} listas para recuperar.`,
+          false,
+          deleted
+        );
+      }
+    } else if (lastDeletedReadings.length > 0) {
+      setStatus("El deshacer se ha usado en otra ventana.", false, []);
+    }
+    return;
+  }
   if (areaName !== "local") return;
 
   let shouldRender = false;
   if (changes[STORAGE_KEY]) {
+    readingsChangeVersion += 1;
     readings = Array.isArray(changes[STORAGE_KEY].newValue) ? changes[STORAGE_KEY].newValue : [];
     readingsLoaded = true;
     updateTagSuggestions();
     shouldRender = true;
   }
   if (changes[VIEW_SETTINGS_KEY]) {
+    viewSettingsChangeVersion += 1;
     const settings = changes[VIEW_SETTINGS_KEY].newValue || {};
     activeSort = validSort(settings.sort) ? settings.sort : "newest";
     activeDateFilter = validDateFilter(settings.dateFilter) ? settings.dateFilter : "all";
@@ -131,16 +159,28 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     applyDarkMode();
     shouldRender = true;
   }
-  if (shouldRender) renderReadings();
+  if (shouldRender) {
+    const focusedReadingControl = captureReadingControlFocus();
+    renderReadings();
+    restoreReadingControlFocus(focusedReadingControl);
+  }
 });
 
 loadReadings();
 loadViewSettings();
 loadDeleteUndoState();
 
+function sameUndoItems(first, second) {
+  if (first.length !== second.length) return false;
+  const firstById = new Map(first.map((item) => [item.id, JSON.stringify(item)]));
+  return second.every((item) => firstById.get(item.id) === JSON.stringify(item));
+}
+
 async function loadViewSettings() {
+  const versionAtStart = viewSettingsChangeVersion;
   try {
     const stored = await chrome.storage.local.get(VIEW_SETTINGS_KEY);
+    if (versionAtStart !== viewSettingsChangeVersion) return;
     const settings = stored[VIEW_SETTINGS_KEY] || {};
     const sort = settings.sort;
     activeSort = validSort(sort) ? sort : "newest";
@@ -159,11 +199,13 @@ async function loadViewSettings() {
     applyDarkMode();
     renderReadings();
   } catch {
+    if (versionAtStart !== viewSettingsChangeVersion) return;
     setStatus("No se pudieron cargar las preferencias de vista.", true);
   }
 }
 
 async function saveSortPreference() {
+  viewSettingsChangeVersion += 1;
   activeSort = validSort(elements.sort.value) ? elements.sort.value : "newest";
   renderedLimit = PAGE_SIZE;
   renderReadings();
@@ -175,15 +217,25 @@ async function saveSortPreference() {
 }
 
 async function toggleCompactMode() {
+  if (pendingPreferenceWrites.has("compact")) return;
+  viewSettingsChangeVersion += 1;
+  pendingPreferenceWrites.add("compact");
   const previous = compactMode;
   compactMode = !compactMode;
+  elements.densityToggle.disabled = true;
   applyCompactMode();
   try {
     await saveViewSettingsChanges({ compact: compactMode });
   } catch {
-    compactMode = previous;
+    const stored = await chrome.storage.local.get(VIEW_SETTINGS_KEY).catch(() => null);
+    compactMode = stored
+      ? stored[VIEW_SETTINGS_KEY]?.compact === true
+      : previous;
     applyCompactMode();
     setStatus("No se pudo guardar la preferencia de vista.", true);
+  } finally {
+    pendingPreferenceWrites.delete("compact");
+    elements.densityToggle.disabled = false;
   }
 }
 
@@ -197,15 +249,25 @@ function applyCompactMode() {
 }
 
 async function toggleDarkMode() {
+  if (pendingPreferenceWrites.has("darkMode")) return;
+  viewSettingsChangeVersion += 1;
+  pendingPreferenceWrites.add("darkMode");
   const previous = darkMode;
   darkMode = !darkMode;
+  elements.themeToggle.disabled = true;
   applyDarkMode();
   try {
     await saveViewSettingsChanges({ darkMode });
   } catch {
-    darkMode = previous;
+    const stored = await chrome.storage.local.get(VIEW_SETTINGS_KEY).catch(() => null);
+    darkMode = stored
+      ? stored[VIEW_SETTINGS_KEY]?.darkMode === true
+      : previous;
     applyDarkMode();
     setStatus("No se pudo guardar la preferencia de tema.", true);
+  } finally {
+    pendingPreferenceWrites.delete("darkMode");
+    elements.themeToggle.disabled = false;
   }
 }
 
@@ -265,6 +327,7 @@ function matchesDateFilter(item, now) {
 }
 
 async function saveFilterPreference(changes) {
+  viewSettingsChangeVersion += 1;
   try {
     await saveViewSettingsChanges(changes);
   } catch {
@@ -281,20 +344,30 @@ function syncFilterButtons() {
 }
 
 async function loadReadings() {
+  const versionAtStart = readingsChangeVersion;
   try {
     const stored = await chrome.storage.local.get(STORAGE_KEY);
+    if (versionAtStart !== readingsChangeVersion) return;
     readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
     readingsLoaded = true;
     updateTagSuggestions();
     renderReadings();
   } catch {
+    if (versionAtStart !== readingsChangeVersion) return;
     setStatus("No se pudo cargar la bandeja local.", true);
   }
 }
 
+async function renderAfterConcurrentReadingsChange(versionAtStart) {
+  if (versionAtStart === readingsChangeVersion) renderReadings();
+  else await loadReadings();
+}
+
 async function loadDeleteUndoState() {
+  const versionAtStart = deleteUndoChangeVersion;
   try {
     const stored = await chrome.storage.session.get(DELETE_UNDO_KEY);
+    if (versionAtStart !== deleteUndoChangeVersion) return;
     const deleted = stored[DELETE_UNDO_KEY];
     if (!Array.isArray(deleted) || deleted.length === 0) return;
     setStatus(
@@ -303,29 +376,19 @@ async function loadDeleteUndoState() {
       deleted
     );
   } catch {
+    if (versionAtStart !== deleteUndoChangeVersion) return;
     // La recuperación entre aperturas es opcional; la bandeja sigue funcionando sin ella.
   }
 }
 
-async function persistDeleteUndo(items) {
-  try {
-    await chrome.storage.session.set({ [DELETE_UNDO_KEY]: items });
-  } catch {
-    // El deshacer local sigue disponible aunque no pueda guardarse temporalmente.
-  }
-}
-
 async function clearPersistedDeleteUndoIfMatches(items) {
-  const expectedIds = new Set(items.map((item) => item.id));
   try {
-    const stored = await chrome.storage.session.get(DELETE_UNDO_KEY);
-    const currentItems = stored[DELETE_UNDO_KEY];
-    if (!Array.isArray(currentItems) || currentItems.length !== expectedIds.size) return;
-    if (currentItems.every((item) => expectedIds.has(item.id))) {
-      await chrome.storage.session.remove(DELETE_UNDO_KEY);
-    }
+    await chrome.runtime.sendMessage({
+      type: "clear-delete-undo",
+      ids: items.map((item) => item.id)
+    });
   } catch {
-    // La bandeja ya se ha actualizado; la limpieza de la sesión puede reintentarse al abrir el popup.
+    // La bandeja ya se ha actualizado; el estado temporal se limpiará al cerrar la sesión.
   }
 }
 
@@ -375,16 +438,25 @@ async function handleListAction(event) {
     const textKind = button.dataset.textKind;
     if (!id || !["excerpt", "note"].includes(textKind)) return;
     const key = `${id}:${textKind}`;
-    const expanded = !expandedReadingTexts.has(key);
-    if (expanded) expandedReadingTexts.add(key);
-    else expandedReadingTexts.delete(key);
+    const expanded = button.getAttribute("aria-expanded") !== "true";
+    const reading = readings.find((item) => item.id === id);
+    const text = textKind === "excerpt" ? reading?.excerpt : reading?.note;
+    const matchesSearch = Boolean(normalizeSearchText(elements.search.value)) &&
+      normalizeSearchText(text).includes(normalizeSearchText(elements.search.value));
+    if (expanded) {
+      expandedReadingTexts.add(key);
+      collapsedSearchTexts.delete(key);
+    } else {
+      expandedReadingTexts.delete(key);
+      if (matchesSearch) collapsedSearchTexts.add(key);
+      else collapsedSearchTexts.delete(key);
+    }
     const card = button.closest(".reading-card");
     const paragraph = card?.querySelector(`.${textKind}`);
     if (!paragraph) return;
     paragraph.classList.toggle("is-expanded", expanded);
     button.setAttribute("aria-expanded", String(expanded));
     button.textContent = textExpansionLabel(textKind, expanded);
-    const reading = readings.find((item) => item.id === id);
     if (reading) button.setAttribute("aria-label", textExpansionAccessibleLabel(reading, textKind, expanded));
     return;
   }
@@ -423,6 +495,7 @@ async function handleListAction(event) {
   if (pendingReadingActions.has(actionKey)) return;
   pendingReadingActions.add(actionKey);
   button.disabled = true;
+  const versionAtStart = readingsChangeVersion;
 
   try {
     const type = action === "delete"
@@ -433,14 +506,14 @@ async function handleListAction(event) {
 
     if (action === "delete") {
       lastDeletedReadings = [result.deleted];
-      await persistDeleteUndo(lastDeletedReadings);
       readings = readings.filter((item) => item.id !== id);
       if (editingId === id) editingId = null;
     } else {
       readings = readings.map((item) => item.id === id ? result.reading : item);
     }
     pendingReadingActions.delete(actionKey);
-    renderReadings();
+    if (versionAtStart !== readingsChangeVersion) await loadReadings();
+    else renderReadings();
     if (action === "delete" && editingDraft?.id === id) editingDraft = null;
     if (action === "delete" && lastDeletedReadings.length > 0) {
       setStatus("Lectura eliminada.", false, lastDeletedReadings);
@@ -472,22 +545,27 @@ async function undoDelete() {
   if (lastDeletedReadings.length === 0 || undoInProgress) return;
   undoInProgress = true;
   const pendingUndo = [...lastDeletedReadings];
+  const versionAtStart = readingsChangeVersion;
   const undoButton = elements.status.querySelector("button[data-action='undo-delete']");
   if (undoButton) undoButton.disabled = true;
 
   try {
     const result = await chrome.runtime.sendMessage({ type: "restore-readings", readings: pendingUndo });
     if (!result?.ok) throw new Error(result?.error || "No se pudo restaurar la lectura.");
-    const restoredIds = new Set(result.readings.map((item) => item.id));
-    readings = [...result.readings, ...readings.filter((item) => !restoredIds.has(item.id))]
-      .sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
-    renderReadings();
+    if (versionAtStart === readingsChangeVersion) {
+      const restoredIds = new Set(result.readings.map((item) => item.id));
+      readings = [...result.readings, ...readings.filter((item) => !restoredIds.has(item.id))]
+        .sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
+      renderReadings();
+    } else {
+      await loadReadings();
+    }
     const statusMessage = result.readings.length === 0
       ? "Estas lecturas ya estaban en la bandeja."
       : result.readings.length === 1
         ? "Lectura restaurada."
         : `Lecturas restauradas: ${result.readings.length}.`;
-    setStatus(statusMessage);
+    setStatus(statusMessage, false, sameUndoItems(lastDeletedReadings, pendingUndo) ? [] : undefined);
     const focusReading = result.readings.find((item) => visibleReadings.some((visible) => visible.id === item.id))
       || result.readings[0];
     if (focusReading) focusListAction("edit", focusReading.id);
@@ -502,6 +580,48 @@ async function undoDelete() {
   }
 }
 
+function handleReadingTitleClick(event) {
+  if (!(event.target instanceof Element)) return;
+  const link = event.target.closest("a.reading-title");
+  if (!link) return;
+  const card = link.closest(".reading-card");
+  const reading = readings.find((item) => item.id === card?.dataset.id);
+  if (!reading || reading.read || !isWebUrl(reading.url)) return;
+  const isPrimaryClick = event.type === "click" && event.button === 0 && !event.altKey && !event.shiftKey;
+  const isMiddleClick = event.type === "auxclick" && event.button === 1;
+  if (!isPrimaryClick && !isMiddleClick) {
+    void rememberOpenedPending(reading.url).catch(() => undefined);
+    return;
+  }
+  event.preventDefault();
+  if (openingReadingUrls.has(reading.url)) return;
+  openingReadingUrls.add(reading.url);
+  const active = isPrimaryClick && !event.ctrlKey && !event.metaKey;
+  void openReadingTitle(reading.url, active)
+    .catch(() => setStatus("No se pudo abrir la lectura.", true))
+    .finally(() => openingReadingUrls.delete(reading.url));
+}
+
+async function rememberOpenedPending(url) {
+  const result = await chrome.runtime.sendMessage({ type: "remember-opened-pending", url });
+  if (!result?.ok) throw new Error(result?.error || "No se pudo recordar la lectura abierta.");
+}
+
+async function openReadingTitle(url, active) {
+  try {
+    await rememberOpenedPending(url);
+  } catch {
+    // Keep opening the reading if saving its navigation position fails.
+  }
+  try {
+    await chrome.tabs.create({ url, active });
+  } catch {
+    const openedWindow = window.open(url, "_blank");
+    if (!openedWindow) setStatus("No se pudo abrir la lectura.", true);
+    else openedWindow.opener = null;
+  }
+}
+
 async function deleteVisibleReadings() {
   if (visibleReadIds.length === 0) return;
   const ids = [...visibleReadIds];
@@ -509,16 +629,16 @@ async function deleteVisibleReadings() {
   if (pendingBulkActions.has("delete")) return;
   pendingBulkActions.add("delete");
   elements.deleteVisibleReadButton.disabled = true;
+  const versionAtStart = readingsChangeVersion;
 
   try {
     const result = await chrome.runtime.sendMessage({ type: "delete-readings", ids, onlyRead: true });
     if (!result?.ok) throw new Error(result?.error || "No se pudieron eliminar las lecturas.");
-    lastDeletedReadings = result.deleted;
-    await persistDeleteUndo(lastDeletedReadings);
+    if (result.deleted.length > 0) lastDeletedReadings = result.deleted;
     const deletedIds = new Set(result.deleted.map((item) => item.id));
     readings = readings.filter((item) => !deletedIds.has(item.id));
     if (editingId && deletedIds.has(editingId)) editingId = null;
-    renderReadings();
+    await renderAfterConcurrentReadingsChange(versionAtStart);
     if (editingDraft && deletedIds.has(editingDraft.id)) editingDraft = null;
     const deletedMessage = result.deleted.length === 0
       ? "No se eliminó ninguna lectura."
@@ -530,7 +650,7 @@ async function deleteVisibleReadings() {
       : result.skippedCount > 1
         ? ` Se omitieron ${result.skippedCount} lecturas porque ya no estaban leídas o habían desaparecido.`
         : "";
-    setStatus(`${deletedMessage}${skippedMessage}`, false, result.deleted);
+    setStatus(`${deletedMessage}${skippedMessage}`, false, result.deleted.length > 0 ? result.deleted : undefined);
     if (result.deleted.length > 0) {
       elements.status.querySelector("button[data-action='undo-delete']")?.focus();
     }
@@ -547,6 +667,7 @@ async function markVisibleAsRead() {
   if (visiblePendingIds.length === 0) return;
   if (pendingBulkActions.has("mark-read")) return;
   pendingBulkActions.add("mark-read");
+  const versionAtStart = readingsChangeVersion;
   const actionButton = elements.markVisibleReadButton;
   const restoreFocus = document.activeElement === actionButton;
   actionButton.disabled = true;
@@ -556,7 +677,8 @@ async function markVisibleAsRead() {
     if (!result?.ok) throw new Error(result?.error || "No se pudieron marcar las lecturas.");
     const updatedIds = new Set(visiblePendingIds);
     readings = readings.map((item) => updatedIds.has(item.id) ? { ...item, read: true } : item);
-    renderReadings();
+    pendingBulkActions.delete("mark-read");
+    await renderAfterConcurrentReadingsChange(versionAtStart);
     restoreBulkActionFocus(actionButton, restoreFocus);
     setStatus(`Marcadas como leídas: ${result.updatedCount}.`);
   } catch (error) {
@@ -573,6 +695,7 @@ async function markVisibleAsPending() {
   if (visibleReadIds.length === 0) return;
   if (pendingBulkActions.has("mark-pending")) return;
   pendingBulkActions.add("mark-pending");
+  const versionAtStart = readingsChangeVersion;
   const ids = [...visibleReadIds];
   const actionButton = elements.markVisiblePendingButton;
   const restoreFocus = document.activeElement === actionButton;
@@ -583,7 +706,8 @@ async function markVisibleAsPending() {
     if (!result?.ok) throw new Error(result?.error || "No se pudieron devolver las lecturas a pendientes.");
     const updatedIds = new Set(ids);
     readings = readings.map((item) => updatedIds.has(item.id) ? { ...item, read: false } : item);
-    renderReadings();
+    pendingBulkActions.delete("mark-pending");
+    await renderAfterConcurrentReadingsChange(versionAtStart);
     restoreBulkActionFocus(actionButton, restoreFocus);
     setStatus(`Devueltas a pendientes: ${result.updatedCount}.`);
   } catch (error) {
@@ -600,26 +724,45 @@ async function openVisiblePending() {
   if (visiblePendingUrls.length === 0 || openingPending || openingPendingBatch) return;
   const actionButton = elements.openVisiblePendingButton;
   const restoreFocus = document.activeElement === actionButton;
-  const pendingUrls = [...visiblePendingUrls];
-  const batchSize = Math.min(MAX_OPEN_TABS, pendingUrls.length);
+  let pendingUrls = [...visiblePendingUrls];
+  let batchSize = Math.min(MAX_OPEN_TABS, pendingUrls.length);
   if (batchSize > 1 && !window.confirm(`¿Abrir el siguiente bloque de hasta ${batchSize} páginas pendientes en segundo plano? Se seguirá el orden actual de los resultados.`)) return;
   openingPendingBatch = true;
   actionButton.disabled = true;
   setPendingNavigationDisabled(true);
   let openedCount = 0;
+  let skippedCount = 0;
   let startIndex = 0;
   try {
     const stored = await chrome.storage.local.get(LAST_OPENED_PENDING_KEY);
+    pendingUrls = [...visiblePendingUrls];
+    if (pendingUrls.length === 0) {
+      setStatus("Los resultados ya no contienen lecturas pendientes para abrir.");
+      return;
+    }
+    const refreshedBatchSize = Math.min(MAX_OPEN_TABS, pendingUrls.length);
+    if (refreshedBatchSize > batchSize && refreshedBatchSize > 1 &&
+      !window.confirm(`La lista cambió. ¿Abrir ahora ${refreshedBatchSize} páginas pendientes en segundo plano?`)) return;
+    batchSize = refreshedBatchSize;
     const lastIndex = pendingUrls.indexOf(stored[LAST_OPENED_PENDING_KEY]);
     startIndex = lastIndex < 0 ? 0 : (lastIndex + 1) % pendingUrls.length;
-    const urls = pendingUrls.slice(startIndex, startIndex + batchSize);
+    const urls = Array.from(
+      { length: batchSize },
+      (_value, offset) => pendingUrls[(startIndex + offset) % pendingUrls.length]
+    );
 
     for (const url of urls) {
+      if (!visiblePendingUrls.includes(url)) {
+        skippedCount += 1;
+        continue;
+      }
       await chrome.tabs.create({ url, active: false });
       openedCount += 1;
-      await chrome.storage.local.set({ [LAST_OPENED_PENDING_KEY]: url });
+      await rememberOpenedPending(url);
     }
-    setStatus(`Abiertas ${openedCount} ${openedCount === 1 ? "página pendiente" : "páginas pendientes"} (${startIndex + 1}–${startIndex + openedCount} de ${pendingUrls.length}) en segundo plano.`);
+    setStatus(openedCount === 0 && skippedCount > 0
+      ? "Los pendientes del bloque ya no coinciden con la lista actual."
+      : `Abiertas ${openedCount} ${openedCount === 1 ? "página pendiente" : "páginas pendientes"} en segundo plano, desde la posición ${startIndex + 1} de ${pendingUrls.length}.${skippedCount > 0 ? ` Se omitieron ${skippedCount} que cambiaron durante la apertura.` : ""}`);
   } catch (error) {
     const message = error.message || "No se pudieron abrir todas las páginas pendientes.";
     setStatus(openedCount > 0 ? `Se abrieron ${openedCount} páginas del bloque antes del error. ${message}` : message, true);
@@ -639,6 +782,7 @@ async function openPendingRelative(direction) {
   openingPending = true;
   setPendingNavigationDisabled(true);
   let opened = false;
+  let positionRemembered = true;
 
   try {
     const stored = await chrome.storage.local.get(LAST_OPENED_PENDING_KEY);
@@ -648,11 +792,17 @@ async function openPendingRelative(direction) {
       ? direction > 0 ? 0 : pendingUrls.length - 1
       : (lastIndex + direction + pendingUrls.length) % pendingUrls.length;
     const url = pendingUrls[targetIndex];
+    try {
+      await rememberOpenedPending(url);
+    } catch {
+      positionRemembered = false;
+    }
     await chrome.tabs.create({ url, active: true });
     opened = true;
-    await chrome.storage.local.set({ [LAST_OPENED_PENDING_KEY]: url });
     const relative = direction > 0 ? "siguiente" : "anterior";
-    setStatus(`Abierta la lectura ${relative} (${targetIndex + 1} de ${pendingUrls.length}).`);
+    setStatus(positionRemembered
+      ? `Abierta la lectura ${relative} (${targetIndex + 1} de ${pendingUrls.length}).`
+      : `Abierta la lectura ${relative}, pero no se pudo recordar la posición.`);
   } catch (error) {
     setStatus(opened
       ? "La lectura se abrió, pero no se pudo recordar la posición."
@@ -680,6 +830,7 @@ async function updateVisibleFavorites() {
   if (visibleFavoriteIdsToUpdate.length === 0) return;
   if (pendingBulkActions.has("favorites")) return;
   pendingBulkActions.add("favorites");
+  const versionAtStart = readingsChangeVersion;
   const ids = [...visibleFavoriteIdsToUpdate];
   const favorite = visibleFavoriteTarget;
   const actionButton = elements.toggleVisibleFavoritesButton;
@@ -691,7 +842,8 @@ async function updateVisibleFavorites() {
     if (!result?.ok) throw new Error(result?.error || "No se pudieron actualizar las favoritas.");
     const updatedIds = new Set(result.updatedIds);
     readings = readings.map((item) => updatedIds.has(item.id) ? { ...item, favorite } : item);
-    renderReadings();
+    pendingBulkActions.delete("favorites");
+    await renderAfterConcurrentReadingsChange(versionAtStart);
     restoreBulkActionFocus(actionButton, restoreFocus);
     setStatus(favorite
       ? `Añadidas a favoritas: ${result.updatedCount}.`
@@ -721,6 +873,11 @@ function exportVisibleReadings() {
       setStatus(`CSV exportado con ${visibleReadings.length} ${visibleReadings.length === 1 ? "resultado filtrado" : "resultados filtrados"}.`);
       return;
     }
+    if (elements.exportFormat?.value === "tsv") {
+      downloadTextFile(createTsvBackup(visibleReadings), "text/tab-separated-values;charset=utf-8", `bandeja-de-lectura-filtrada-${date}.tsv`);
+      setStatus(`TSV exportado con ${visibleReadings.length} ${visibleReadings.length === 1 ? "resultado filtrado" : "resultados filtrados"}.`);
+      return;
+    }
     const backup = {
       format: BACKUP_FORMAT,
       version: BACKUP_VERSION,
@@ -747,6 +904,7 @@ async function addTagToVisibleReadings(event) {
   }
   if (pendingBulkActions.has("add-tag")) return;
   pendingBulkActions.add("add-tag");
+  const versionAtStart = readingsChangeVersion;
 
   const submitButton = elements.tagVisibleForm.querySelector("button[type='submit']");
   submitButton.disabled = true;
@@ -758,7 +916,8 @@ async function addTagToVisibleReadings(event) {
       ? { ...item, tags: [...(item.tags || []), tag] }
       : item);
     elements.tagVisibleInput.value = "";
-    renderReadings();
+    pendingBulkActions.delete("add-tag");
+    await renderAfterConcurrentReadingsChange(versionAtStart);
     restoreTagFormFocus(focusOrigin);
     let message = result.updatedCount > 0
       ? `Etiqueta añadida a ${result.updatedCount} ${result.updatedCount === 1 ? "lectura" : "lecturas"}.`
@@ -787,6 +946,7 @@ async function removeTagFromVisibleReadings() {
   if (matchingIds.length === 0) return;
 
   pendingBulkActions.add("remove-tag");
+  const versionAtStart = readingsChangeVersion;
   elements.removeVisibleTagButton.disabled = true;
   try {
     const result = await chrome.runtime.sendMessage({ type: "remove-tag-from-readings", ids: matchingIds, tag });
@@ -795,7 +955,8 @@ async function removeTagFromVisibleReadings() {
     readings = readings.map((item) => updatedIds.has(item.id)
       ? { ...item, tags: item.tags.filter((itemTag) => itemTag !== tag) }
       : item);
-    renderReadings();
+    pendingBulkActions.delete("remove-tag");
+    await renderAfterConcurrentReadingsChange(versionAtStart);
     restoreTagFormFocus(focusOrigin);
     setStatus(`Etiqueta quitada de ${result.updatedCount} ${result.updatedCount === 1 ? "lectura" : "lecturas"}.`);
   } catch (error) {
@@ -908,6 +1069,10 @@ async function handleEditSubmit(event) {
     setStatus("No había cambios que guardar.");
     return;
   }
+  if (pendingEditSaves.has(id)) return;
+  pendingEditSaves.add(id);
+  form.querySelector("button[type='submit']").disabled = true;
+  const versionAtStart = readingsChangeVersion;
   try {
     const result = await chrome.runtime.sendMessage({
       type: "update-reading",
@@ -915,16 +1080,29 @@ async function handleEditSubmit(event) {
       changes
     });
     if (!result?.ok) throw new Error(result?.error || "No se pudieron guardar los cambios.");
-    readings = readings.map((item) => item.id === id ? result.reading : item);
     editingId = null;
-    renderReadings();
+    if (versionAtStart !== readingsChangeVersion) await loadReadings();
+    else {
+      readings = readings.map((item) => item.id === id ? result.reading : item);
+      renderReadings();
+    }
     if (editingDraft?.id === id) editingDraft = null;
     focusEditButton(id);
     setStatus("Cambios guardados.");
   } catch (error) {
     setStatus(error.message || "No se pudieron guardar los cambios.", true);
     await loadReadings();
+  } finally {
+    pendingEditSaves.delete(id);
+    syncEditSaveDisabled(id);
   }
+}
+
+function syncEditSaveDisabled(id) {
+  const form = [...elements.list.querySelectorAll("form[data-edit-form]")]
+    .find((item) => item.dataset.id === id);
+  const saveButton = form?.querySelector("button[type='submit']");
+  if (saveButton) saveButton.disabled = pendingEditSaves.has(id);
 }
 
 function handleFilterChange(event) {
@@ -986,7 +1164,39 @@ function focusListAction(action, id) {
   (button || elements.search).focus();
 }
 
+function captureReadingControlFocus() {
+  const activeElement = document.activeElement;
+  if (!(activeElement instanceof HTMLElement) || !elements.list.contains(activeElement)) return null;
+  const card = activeElement.closest(".reading-card");
+  if (!card) return null;
+  if (activeElement.matches("a.reading-title")) return { id: card.dataset.id, kind: "title" };
+  const action = activeElement.closest("button[data-action]");
+  if (!action) return null;
+  return {
+    id: card.dataset.id,
+    kind: "action",
+    action: action.dataset.action,
+    tag: action.dataset.tag,
+    textKind: action.dataset.textKind
+  };
+}
+
+function restoreReadingControlFocus(focus) {
+  if (!focus) return;
+  const card = [...elements.list.querySelectorAll(".reading-card")]
+    .find((item) => item.dataset.id === focus.id);
+  const target = focus.kind === "title"
+    ? card?.querySelector("a.reading-title")
+    : [...(card?.querySelectorAll("button[data-action]") || [])].find((button) =>
+      button.dataset.action === focus.action &&
+      button.dataset.tag === focus.tag &&
+      button.dataset.textKind === focus.textKind
+    );
+  (target && !target.disabled ? target : elements.search).focus();
+}
+
 function handleSearchInput() {
+  collapsedSearchTexts.clear();
   renderedLimit = PAGE_SIZE;
   renderReadings();
 }
@@ -1133,9 +1343,19 @@ function handleKeyboardShortcuts(event) {
 
 async function openSearchResult(reading) {
   openingSearchResult = true;
+  let positionRemembered = true;
   try {
+    if (!reading.read) {
+      try {
+        await rememberOpenedPending(reading.url);
+      } catch {
+        positionRemembered = false;
+      }
+    }
     await chrome.tabs.create({ url: reading.url, active: true });
-    setStatus("Abriendo el primer resultado visible.");
+    setStatus(positionRemembered
+      ? "Abriendo el primer resultado visible."
+      : "Resultado abierto; no se pudo recordar la posición de navegación.");
   } catch (error) {
     setStatus(error.message || "No se pudo abrir el primer resultado visible.", true);
   } finally {
@@ -1172,8 +1392,7 @@ function renderReadings() {
   }
   renderSiteFilter();
   const matchesSearch = (item) =>
-    [item.title, item.url, item.excerpt, item.note, ...(item.tags || [])]
-      .some((value) => normalizeSearchText(value).includes(query));
+    query.length === 0 || getNormalizedSearchFields(item).some((value) => value.includes(query));
   const byDomain = readings.filter((item) => !activeDomain || hostnameFrom(item.url) === activeDomain);
   const dateFilterNow = Date.now();
   const byDate = byDomain.filter((item) => matchesDateFilter(item, dateFilterNow));
@@ -1376,6 +1595,16 @@ function normalizeSearchText(value) {
     .toLocaleLowerCase("es");
 }
 
+function getNormalizedSearchFields(item) {
+  let fields = readingSearchIndex.get(item);
+  if (!fields) {
+    fields = [item.title, item.url, item.excerpt, item.note, ...(item.tags || [])]
+      .map(normalizeSearchText);
+    readingSearchIndex.set(item, fields);
+  }
+  return fields;
+}
+
 function searchMatchRanges(value, query) {
   const needle = Array.from(normalizeSearchText(query));
   if (needle.length === 0) return [];
@@ -1458,6 +1687,11 @@ function renderFilterCounts(items) {
 }
 
 function renderTagFilters(tags, matchingItems) {
+  const focusedButton = elements.tagFilters.contains(document.activeElement)
+    ? document.activeElement.closest("button[data-tag-filter], button[data-untagged-filter]")
+    : null;
+  const focusedTag = focusedButton?.dataset.tagFilter;
+  const focusedUntagged = focusedButton?.dataset.untaggedFilter === "true";
   const tagCounts = new Map(tags.map((tag) => [tag, 0]));
   let untaggedCount = 0;
   for (const item of matchingItems) {
@@ -1471,7 +1705,10 @@ function renderTagFilters(tags, matchingItems) {
   }
   elements.tagFilters.hidden = tags.length === 0 && untaggedCount === 0;
   elements.tagFilters.replaceChildren();
-  if (tags.length === 0 && untaggedCount === 0) return;
+  if (tags.length === 0 && untaggedCount === 0) {
+    if (focusedButton) elements.search.focus();
+    return;
+  }
 
   const allButton = document.createElement("button");
   allButton.className = `tag-filter-button${!activeTag && !activeUntagged ? " is-active" : ""}`;
@@ -1504,6 +1741,14 @@ function renderTagFilters(tags, matchingItems) {
     button.setAttribute("aria-label", `${tag}: ${count} ${count === 1 ? "lectura" : "lecturas"}`);
     elements.tagFilters.append(button);
   }
+
+  if (focusedButton) {
+    const replacement = [...elements.tagFilters.querySelectorAll("button[data-tag-filter], button[data-untagged-filter]")]
+      .find((button) => focusedUntagged
+        ? button.dataset.untaggedFilter === "true"
+        : button.dataset.tagFilter === focusedTag);
+    (replacement || allButton).focus();
+  }
 }
 
 function updateTagSuggestions() {
@@ -1526,9 +1771,13 @@ function updateTagSuggestions() {
 
 function renderSiteFilter() {
   if (!elements.siteFilter) return;
+  const hadFocus = elements.siteFilter.contains(document.activeElement);
   elements.siteFilter.hidden = !activeDomain;
   elements.siteFilter.replaceChildren();
-  if (!activeDomain) return;
+  if (!activeDomain) {
+    if (hadFocus) elements.search.focus();
+    return;
+  }
 
   const button = document.createElement("button");
   button.className = "tag-filter-button is-active";
@@ -1537,6 +1786,7 @@ function renderSiteFilter() {
   button.setAttribute("aria-label", `Quitar el filtro del sitio ${activeDomain}`);
   button.textContent = `Sitio: ${activeDomain} ×`;
   elements.siteFilter.append(button);
+  if (hadFocus) button.focus();
 }
 
 function compareReadings(left, right) {
@@ -1560,6 +1810,7 @@ function compareReadings(left, right) {
 function createReadingCard(item, query) {
   const card = document.createElement("article");
   card.className = `reading-card${item.read ? " is-read" : ""}`;
+  card.dataset.id = item.id;
 
   const meta = document.createElement("div");
   meta.className = "card-meta";
@@ -1676,7 +1927,8 @@ function createReadingCard(item, query) {
 
 function appendExpandableText(card, item, textKind, value, query) {
   const key = `${item.id}:${textKind}`;
-  const expanded = expandedReadingTexts.has(key);
+  const matchedBySearch = Boolean(query) && normalizeSearchText(value).includes(query);
+  const expanded = expandedReadingTexts.has(key) || (matchedBySearch && !collapsedSearchTexts.has(key));
   const paragraph = document.createElement("p");
   paragraph.className = textKind === "excerpt" ? "excerpt" : "note-preview";
   paragraph.id = `reading-${textKind}-${item.id}`;
@@ -1789,6 +2041,7 @@ function createEditForm(item) {
   saveButton.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
   saveButton.title = "Atajo: Ctrl+Enter / ⌘Enter";
   saveButton.textContent = "Guardar cambios";
+  saveButton.disabled = pendingEditSaves.has(item.id);
   const cancelButton = document.createElement("button");
   cancelButton.className = "edit-cancel";
   cancelButton.type = "button";
@@ -1853,28 +2106,32 @@ function formatFullDate(timestamp) {
   }).format(new Date(timestamp));
 }
 
-function setStatus(message, isError = false, undoItems = []) {
+function setStatus(message, isError = false, undoItems = undefined) {
+  const undoButtonHadFocus = elements.status.querySelector("button[data-action='undo-delete']") === document.activeElement;
   elements.status.replaceChildren(document.createTextNode(message));
   elements.status.dataset.error = String(isError);
   const hadUndoItems = lastDeletedReadings.length > 0;
   const previousUndoItems = [...lastDeletedReadings];
-  lastDeletedReadings = undoItems;
-  if (undoItems.length > 0) {
-    void persistDeleteUndo(undoItems);
-  } else if (hadUndoItems) {
+  const nextUndoItems = undoItems === undefined ? lastDeletedReadings : undoItems;
+  lastDeletedReadings = nextUndoItems;
+  if (undoItems !== undefined && nextUndoItems.length === 0 && hadUndoItems) {
     void clearPersistedDeleteUndoIfMatches(previousUndoItems);
   }
 
-  if (undoItems.length > 0) {
+  if (nextUndoItems.length > 0) {
     const undoButton = document.createElement("button");
     undoButton.className = "undo-button";
     undoButton.type = "button";
     undoButton.dataset.action = "undo-delete";
-    undoButton.dataset.id = undoItems.length === 1 ? undoItems[0].id : "multiple";
+    undoButton.dataset.id = nextUndoItems.length === 1 ? nextUndoItems[0].id : "multiple";
     undoButton.setAttribute("aria-keyshortcuts", "Control+Z Meta+Z");
     undoButton.title = "Atajo: Ctrl+Z / ⌘Z";
     undoButton.textContent = "Deshacer";
+    undoButton.setAttribute("aria-label", nextUndoItems.length === 1
+      ? `Deshacer eliminación de «${nextUndoItems[0].title || nextUndoItems[0].url}»`
+      : `Deshacer eliminación de ${nextUndoItems.length} lecturas`);
     undoButton.disabled = undoInProgress;
     elements.status.append(" ", undoButton);
+    if (undoButtonHadFocus && !undoButton.disabled) undoButton.focus();
   }
 }

@@ -2,11 +2,15 @@ importScripts("storage-limits.js");
 
 const STORAGE_KEY = "readings";
 const VIEW_SETTINGS_KEY = "viewSettings";
+const DELETE_UNDO_KEY = "deleteUndo";
+const LAST_OPENED_PENDING_KEY = "lastOpenedPendingUrl";
 const MAX_EXCERPT_LENGTH = 500;
 const MAX_NOTE_LENGTH = 2000;
 
 let mutationQueue = Promise.resolve();
 let viewSettingsQueue = Promise.resolve();
+let deleteUndoQueue = Promise.resolve();
+let lastOpenedPendingQueue = Promise.resolve();
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
@@ -93,9 +97,13 @@ async function handleMessage(message) {
     case "update-reading":
       return updateReading(message.id, message.changes);
     case "import-readings":
-      return importReadings(message.readings);
+      return importReadings(message.readings, message.expectedSnapshot);
     case "update-view-settings":
       return updateViewSettings(message.changes);
+    case "clear-delete-undo":
+      return clearDeleteUndo(message.ids);
+    case "remember-opened-pending":
+      return rememberOpenedPending(message.url);
     case "mark-readings":
       return markReadings(message.ids, true);
     case "mark-pending-readings":
@@ -146,6 +154,27 @@ function updateViewSettings(changes) {
   return operation;
 }
 
+function clearDeleteUndo(ids) {
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_READINGS || ids.some((id) => typeof id !== "string")) {
+    throw new Error("La selección para deshacer no es válida.");
+  }
+  const expectedIds = new Set(ids);
+  return withDeleteUndoMutation(async () => {
+    const stored = await chrome.storage.session.get(DELETE_UNDO_KEY);
+    const currentItems = stored[DELETE_UNDO_KEY];
+    const matches = Array.isArray(currentItems) && currentItems.length === expectedIds.size &&
+      currentItems.every((item) => expectedIds.has(item?.id));
+    if (matches) await chrome.storage.session.remove(DELETE_UNDO_KEY);
+    return { cleared: matches };
+  });
+}
+
+function withDeleteUndoMutation(operation) {
+  const queued = deleteUndoQueue.then(operation);
+  deleteUndoQueue = queued.catch(() => undefined);
+  return queued;
+}
+
 async function saveCurrentTab(tabId) {
   const tab = await chrome.tabs.get(tabId);
   if (!isWebUrl(tab.url)) throw new Error("Solo puedes guardar páginas web con dirección http o https.");
@@ -154,6 +183,18 @@ async function saveCurrentTab(tabId) {
     title: tab.title?.trim() || hostnameFrom(tab.url) || "Página guardada",
     excerpt: ""
   });
+}
+
+function rememberOpenedPending(value) {
+  if (typeof value !== "string" || value.length > 4096 || !isWebUrl(value)) {
+    throw new Error("La dirección de la lectura abierta no es válida.");
+  }
+  const operation = lastOpenedPendingQueue.then(async () => {
+    await chrome.storage.local.set({ [LAST_OPENED_PENDING_KEY]: value });
+    return { url: value };
+  });
+  lastOpenedPendingQueue = operation.catch(() => undefined);
+  return operation;
 }
 
 function saveReading({ url, title, excerpt }) {
@@ -333,6 +374,7 @@ function deleteReadings(ids, onlyRead = false) {
     return {
       changed: deleted.length > 0,
       readings: readings.filter((item) => !deletedIds.has(item.id)),
+      undoItems: deleted,
       result: { deleted, skippedCount: Math.max(0, selectedIds.size - deleted.length) }
     };
   });
@@ -387,6 +429,7 @@ function deleteReading(id) {
     return {
       changed: true,
       readings: readings.filter((item) => item.id !== id),
+      undoItems: [deleted],
       result: { deleted }
     };
   });
@@ -429,9 +472,12 @@ function updateReading(id, changes) {
   });
 }
 
-function importReadings(values) {
+function importReadings(values, expectedSnapshot) {
   if (!Array.isArray(values)) return Promise.reject(new Error("La copia no contiene una lista de lecturas válida."));
   if (values.length > MAX_READINGS) return Promise.reject(new Error(`La copia supera el límite de ${MAX_READINGS} lecturas.`));
+  if (expectedSnapshot !== undefined && typeof expectedSnapshot !== "string") {
+    return Promise.reject(new Error("La versión de la bandeja para confirmar la importación no es válida."));
+  }
 
   const imported = values.map((value) => normalizeReading(value, true));
   if (imported.some((item) => item === null)) {
@@ -439,6 +485,9 @@ function importReadings(values) {
   }
 
   return withReadingMutation((readings) => {
+    if (expectedSnapshot !== undefined && JSON.stringify(readings) !== expectedSnapshot) {
+      return { changed: false, readings, result: { snapshotChanged: true } };
+    }
     const knownItems = new Set(readings.map((item) => itemKey(item.url, item.excerpt)));
     const additions = imported.filter((item) => {
       const key = itemKey(item.url, item.excerpt);
@@ -462,6 +511,15 @@ function withReadingMutation(mutate) {
     const readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
     const outcome = await mutate(readings);
     if (outcome.changed) await chrome.storage.local.set({ [STORAGE_KEY]: outcome.readings });
+    if (outcome.undoItems?.length > 0) {
+      await withDeleteUndoMutation(async () => {
+        try {
+          await chrome.storage.session.set({ [DELETE_UNDO_KEY]: outcome.undoItems });
+        } catch {
+          // La eliminación ya quedó aplicada; se mantiene disponible el deshacer de la vista actual.
+        }
+      });
+    }
     return outcome.result;
   });
   mutationQueue = operation.catch(() => undefined);

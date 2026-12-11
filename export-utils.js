@@ -35,6 +35,14 @@ function createMarkdownBackup(readings) {
 }
 
 function createCsvBackup(readings) {
+  return createDelimitedBackup(readings, ",");
+}
+
+function createTsvBackup(readings) {
+  return createDelimitedBackup(readings, "\t");
+}
+
+function createDelimitedBackup(readings, delimiter) {
   const tagHeaders = Array.from({ length: MAX_TAGS_PER_READING }, (_value, index) => `Etiqueta ${index + 1}`);
   const headers = ["Título", "URL", "Fragmento", "Nota", "Favorita", "Leída", "Fecha de guardado", ...tagHeaders];
   const rows = readings.map((item) => {
@@ -54,8 +62,8 @@ function createCsvBackup(readings) {
       ...tagValues
     ];
   });
-  const csv = [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
-  return `\uFEFF${csv}\r\n`;
+  const contents = [headers, ...rows].map((row) => row.map(csvCell).join(delimiter)).join("\r\n");
+  return `\uFEFF${contents}\r\n`;
 }
 
 function csvCell(value) {

@@ -20,6 +20,7 @@ const elements = {
   exportButton: document.querySelector("#export-backup"),
   exportMarkdownButton: document.querySelector("#export-markdown"),
   exportCsvButton: document.querySelector("#export-csv"),
+  exportTsvButton: document.querySelector("#export-tsv"),
   chooseImportButton: document.querySelector("#choose-import"),
   importFile: document.querySelector("#import-file"),
   importDropzone: document.querySelector("#import-dropzone"),
@@ -37,11 +38,16 @@ elements.extensionVersion.textContent = chrome.runtime.getManifest().version;
 let pendingImport = null;
 let pendingImportCanFit = false;
 let pendingImportSnapshot = null;
+let themeWritePending = false;
+let storageSummaryRequest = 0;
+let importPreviewRefreshRequest = 0;
+let themeChangeVersion = 0;
 
 elements.exportButton.addEventListener("click", exportBackup);
 elements.themeToggle.addEventListener("click", toggleTheme);
 elements.exportMarkdownButton.addEventListener("click", exportMarkdown);
 elements.exportCsvButton.addEventListener("click", exportCsv);
+elements.exportTsvButton.addEventListener("click", exportTsv);
 elements.chooseImportButton.addEventListener("click", () => elements.importFile.click());
 elements.importFile.addEventListener("change", () => void prepareImport());
 elements.importDropzone.addEventListener("dragenter", handleImportDragEnter);
@@ -57,17 +63,23 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     void updateStorageSummary();
     void refreshPendingImportPreview();
   }
-  if (changes[VIEW_SETTINGS_KEY]) applyTheme(changes[VIEW_SETTINGS_KEY].newValue?.darkMode === true);
+  if (changes[VIEW_SETTINGS_KEY]) {
+    themeChangeVersion += 1;
+    applyTheme(changes[VIEW_SETTINGS_KEY].newValue?.darkMode === true);
+  }
 });
 
 void updateStorageSummary();
 void loadTheme();
 
 async function loadTheme() {
+  const versionAtStart = themeChangeVersion;
   try {
     const stored = await chrome.storage.local.get(VIEW_SETTINGS_KEY);
+    if (versionAtStart !== themeChangeVersion) return;
     applyTheme(stored[VIEW_SETTINGS_KEY]?.darkMode === true);
   } catch {
+    if (versionAtStart !== themeChangeVersion) return;
     applyTheme(false);
   }
 }
@@ -82,6 +94,10 @@ function applyTheme(isDark) {
 }
 
 async function toggleTheme() {
+  if (themeWritePending) return;
+  themeChangeVersion += 1;
+  themeWritePending = true;
+  elements.themeToggle.disabled = true;
   const previous = document.documentElement.dataset.theme === "dark";
   const next = !previous;
   applyTheme(next);
@@ -89,17 +105,25 @@ async function toggleTheme() {
   try {
     await saveViewSettingsChanges({ darkMode: next });
   } catch {
-    applyTheme(previous);
+    const stored = await chrome.storage.local.get(VIEW_SETTINGS_KEY).catch(() => null);
+    applyTheme(stored
+      ? stored[VIEW_SETTINGS_KEY]?.darkMode === true
+      : previous);
     setStatus("No se pudo guardar la preferencia de tema.", true);
+  } finally {
+    themeWritePending = false;
+    elements.themeToggle.disabled = false;
   }
 }
 
 async function updateStorageSummary() {
+  const requestId = ++storageSummaryRequest;
   try {
     const [stored, bytes] = await Promise.all([
       chrome.storage.local.get(STORAGE_KEY),
       chrome.storage.local.getBytesInUse(STORAGE_KEY)
     ]);
+    if (requestId !== storageSummaryRequest) return;
     const readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
     elements.totalCount.textContent = formatCount(readings.length);
     elements.pendingCount.textContent = formatCount(readings.filter((item) => !item.read).length);
@@ -108,6 +132,7 @@ async function updateStorageSummary() {
     elements.storageSize.textContent = formatBytes(bytes);
     updateStorageUsage(readings);
   } catch {
+    if (requestId !== storageSummaryRequest) return;
     elements.storageSize.textContent = "No disponible";
     elements.storagePercent.textContent = "—";
     elements.storageUsageNote.textContent = "No se pudo calcular el espacio de guardado disponible.";
@@ -199,6 +224,22 @@ async function exportCsv() {
   }
 }
 
+async function exportTsv() {
+  setBusy(true);
+  setStatus("");
+
+  try {
+    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    const readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
+    downloadTextFile(createTsvBackup(readings), "text/tab-separated-values;charset=utf-8", `bandeja-de-lectura-${dateForFilename()}.tsv`);
+    setStatus(`TSV descargado con ${readings.length} ${readings.length === 1 ? "lectura" : "lecturas"}.`);
+  } catch {
+    setStatus("No se pudo crear el archivo TSV.", true);
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function prepareImport(droppedFile = null) {
   const file = droppedFile || elements.importFile.files?.[0];
   elements.importFile.value = "";
@@ -215,12 +256,20 @@ async function prepareImport(droppedFile = null) {
     if (file.size > MAX_IMPORT_BYTES) throw new Error("El archivo supera el límite de 12 MB.");
     let imported;
     const isCsv = file.name.toLocaleLowerCase("es").endsWith(".csv") || file.type === "text/csv";
+    const isTsv = file.name.toLocaleLowerCase("es").endsWith(".tsv") || file.type === "text/tab-separated-values";
     const isJson = file.name.toLocaleLowerCase("es").endsWith(".json") || file.type === "application/json";
-    if (!isCsv && !isJson) throw new Error("Selecciona una copia JSON o CSV.");
-    if (isCsv) {
-      imported = parseCsvBackup(await file.text());
+    const isPlainText = file.name.toLocaleLowerCase("es").endsWith(".txt") || file.type === "text/plain";
+    if (!isCsv && !isTsv && !isJson && !isPlainText) {
+      throw new Error("Selecciona una copia JSON, CSV, TSV o texto tabulado.");
+    }
+    const fileText = await readImportFileText(file);
+    const firstLine = fileText.split(/\r\n|\n|\r/, 1)[0] || "";
+    const isTabDelimitedText = isPlainText && detectCsvDelimiter(firstLine) === "\t";
+    if (isCsv || isTsv || isTabDelimitedText) {
+      imported = parseCsvBackup(fileText);
     } else {
-      const backup = JSON.parse(await file.text());
+      if (!isJson) throw new Error("El archivo de texto debe estar separado por tabuladores.");
+      const backup = JSON.parse(fileText);
       if (backup?.format !== BACKUP_FORMAT || backup?.version !== BACKUP_VERSION || !Array.isArray(backup.readings)) {
         throw new Error("El archivo no es una copia JSON compatible de Bandeja de lectura.");
       }
@@ -243,6 +292,19 @@ async function prepareImport(droppedFile = null) {
     setStatus(error.message || "No se pudo leer la copia de seguridad.", true);
   } finally {
     setBusy(false);
+  }
+}
+
+async function readImportFileText(file) {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let encoding = "utf-8";
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) encoding = "utf-16le";
+  else if (bytes[0] === 0xfe && bytes[1] === 0xff) encoding = "utf-16be";
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(buffer);
+  } catch {
+    throw new Error("La copia debe estar codificada en UTF-8 o UTF-16 con BOM.");
   }
 }
 
@@ -290,16 +352,23 @@ async function refreshPendingImportPreview() {
     !pendingImport || !pendingImportSnapshot || elements.importPreview.hidden ||
     elements.importDropzone.dataset.busy === "true"
   ) return;
+  const requestId = ++importPreviewRefreshRequest;
   const importBeingReviewed = pendingImport;
   try {
     const stored = await chrome.storage.local.get(STORAGE_KEY);
     if (
+      requestId !== importPreviewRefreshRequest ||
       pendingImport !== importBeingReviewed || elements.importPreview.hidden ||
       elements.importDropzone.dataset.busy === "true"
     ) return;
     const current = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
     if (JSON.stringify(current) === pendingImportSnapshot) return;
+    const confirmHadFocus = document.activeElement === elements.confirmImportButton;
     renderImportPreview(importBeingReviewed, current);
+    updateBusyState(false);
+    if (confirmHadFocus && elements.confirmImportButton.disabled) {
+      elements.importPreviewSummary.focus();
+    }
     setStatus("La bandeja cambió. El resumen se actualizó; revísalo antes de importar.");
   } catch {
     setStatus("No se pudo actualizar el resumen de importación.", true);
@@ -334,7 +403,7 @@ function handleImportDrop(event) {
   if (elements.importDropzone.dataset.busy === "true") return;
   const files = [...(event.dataTransfer?.files || [])];
   if (files.length !== 1) {
-    setStatus("Suelta un solo archivo JSON o CSV cada vez.", true);
+    setStatus("Suelta un solo archivo JSON, CSV, TSV o texto tabulado cada vez.", true);
     return;
   }
   void prepareImport(files[0]);
@@ -378,8 +447,19 @@ async function confirmImport() {
       return;
     }
 
-    const result = await chrome.runtime.sendMessage({ type: "import-readings", readings: pendingImport });
+    const result = await chrome.runtime.sendMessage({
+      type: "import-readings",
+      readings: pendingImport,
+      expectedSnapshot: pendingImportSnapshot
+    });
     if (!result?.ok) throw new Error(result?.error || "No se pudo importar la copia.");
+    if (result.snapshotChanged) {
+      const latest = await chrome.storage.local.get(STORAGE_KEY);
+      const latestReadings = Array.isArray(latest[STORAGE_KEY]) ? latest[STORAGE_KEY] : [];
+      renderImportPreview(pendingImport, latestReadings);
+      setStatus("La bandeja cambió justo al confirmar. Revisa el resumen actualizado y confirma otra vez.");
+      return;
+    }
     pendingImport = null;
     pendingImportCanFit = false;
     pendingImportSnapshot = null;
@@ -455,11 +535,19 @@ function normalizeReading(value) {
 function parseCsvBackup(text) {
   const contents = text.replace(/^\uFEFF/, "");
   const firstLine = contents.split(/\r\n|\n|\r/, 1)[0] || "";
-  const delimiter = firstLine.split(";").length > firstLine.split(",").length ? ";" : ",";
+  const delimiter = detectCsvDelimiter(firstLine);
   const rows = parseCsvRows(contents, delimiter);
   if (rows.length === 0) throw new Error("El CSV está vacío.");
 
   const headers = rows.shift().map(normalizeCsvHeader);
+  const seenHeaders = new Set();
+  for (const header of headers) {
+    if (!header) continue;
+    if (seenHeaders.has(header)) {
+      throw new Error(`La cabecera CSV repite la columna «${header}».`);
+    }
+    seenHeaders.add(header);
+  }
   const indexes = new Map(headers.map((header, index) => [header, index]));
   const tagIndexes = Array.from({ length: MAX_TAGS_PER_READING }, (_value, index) => indexes.get(`etiqueta ${index + 1}`))
     .filter((index) => index !== undefined);
@@ -497,11 +585,34 @@ function parseCsvBackup(text) {
   });
 }
 
+function detectCsvDelimiter(line) {
+  let commas = 0;
+  let semicolons = 0;
+  let tabs = 0;
+  let inQuotes = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index];
+    if (character === '"') {
+      if (inQuotes && line[index + 1] === '"') index += 1;
+      else inQuotes = !inQuotes;
+    } else if (!inQuotes && character === ",") {
+      commas += 1;
+    } else if (!inQuotes && character === ";") {
+      semicolons += 1;
+    } else if (!inQuotes && character === "\t") {
+      tabs += 1;
+    }
+  }
+  if (tabs > commas && tabs > semicolons) return "\t";
+  return semicolons > commas ? ";" : ",";
+}
+
 function parseCsvRows(text, delimiter) {
   const rows = [];
   let row = [];
   let field = "";
   let inQuotes = false;
+  let quoteClosed = false;
 
   function pushField() {
     if (row.length >= MAX_CSV_COLUMNS) {
@@ -530,10 +641,25 @@ function parseCsvRows(text, delimiter) {
         index += 1;
       } else if (character === '"') {
         inQuotes = false;
+        quoteClosed = true;
       } else {
         field += character;
       }
-    } else if (character === '"' && field.length === 0) {
+    } else if (quoteClosed) {
+      if (character === delimiter) {
+        pushField();
+        quoteClosed = false;
+      } else if (character === "\n" || character === "\r") {
+        if (character === "\r" && text[index + 1] === "\n") index += 1;
+        pushRow();
+        quoteClosed = false;
+      } else if (character !== " " && character !== "\t") {
+        throw new Error("El CSV contiene texto después de cerrar una celda entrecomillada.");
+      }
+    } else if (character === '"') {
+      if (field.length !== 0) {
+        throw new Error("El CSV contiene una comilla dentro de una celda sin entrecomillar.");
+      }
       inQuotes = true;
     } else if (character === delimiter) {
       pushField();
@@ -588,6 +714,7 @@ function updateBusyState(isBusy) {
   elements.exportButton.disabled = isBusy;
   elements.exportMarkdownButton.disabled = isBusy;
   elements.exportCsvButton.disabled = isBusy;
+  elements.exportTsvButton.disabled = isBusy;
   elements.chooseImportButton.disabled = isBusy;
   elements.confirmImportButton.disabled = isBusy || !pendingImport || !pendingImportCanFit || pendingImport.length === 0;
   elements.cancelImportButton.disabled = isBusy;

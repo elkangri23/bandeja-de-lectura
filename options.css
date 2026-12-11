@@ -10,6 +10,7 @@
 
 body { min-width: 320px; margin: 0; }
 button { font: inherit; }
+button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
 .page { width: min(720px, calc(100% - 40px)); margin: 0 auto; padding: 48px 0 32px; }
 .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .page-title { min-width: 0; }
@@ -124,3 +125,14 @@ footer { margin-top: 26px; color: #929991; font-size: 11px; }
 :root[data-theme="dark"] .theme-toggle:hover { background: #344237; }
 :root[data-theme="dark"] .storage-usage[data-level="warning"] p { color: #e5bf7d; }
 :root[data-theme="dark"] .storage-usage[data-level="critical"] p { color: #f0a49a; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

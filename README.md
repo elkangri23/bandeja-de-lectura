@@ -28,7 +28,7 @@ Para instalar el ZIP, descomprímelo y carga la carpeta extraída desde `chrome:
 
 ## Copias de seguridad
 
-Abre **Ajustes** desde el popup para consultar el número de lecturas y el espacio local ocupado, descargar todas las lecturas como JSON, exportarlas como Markdown o importar una copia JSON o CSV. Antes de importar, Ajustes muestra cuántas lecturas son nuevas, repetidas, favoritas y leídas; debes confirmar la fusión. En la bandeja completa puedes elegir JSON, Markdown o CSV para exportar los resultados actuales de búsqueda y filtros. La importación conserva las lecturas existentes y omite las repetidas. El CSV pone cada etiqueta en su propia columna y sigue leyendo el formato anterior con una sola columna de etiquetas; no reemplaza ni borra la bandeja actual. Los archivos contienen direcciones, fragmentos, notas y etiquetas, así que deben tratarse como información privada.
+Abre **Ajustes** desde el popup para consultar el número de lecturas y el espacio local ocupado, descargar todas las lecturas como JSON, exportarlas como Markdown, CSV o TSV, o importar copias JSON, CSV o TSV, incluidos archivos tabulados de Excel (`.txt`). La importación admite UTF-8 y UTF-16 con BOM y muestra una vista previa antes de fusionar los datos. Antes de importar, Ajustes muestra cuántas lecturas son nuevas, repetidas, favoritas y leídas; debes confirmar la fusión. En la bandeja completa puedes elegir JSON, Markdown, CSV o TSV para exportar los resultados actuales de búsqueda y filtros. La importación conserva las lecturas existentes y omite las repetidas. CSV y TSV ponen cada etiqueta en su propia columna y siguen leyendo el formato anterior con una sola columna de etiquetas; la importación no reemplaza ni borra la bandeja actual. Los archivos contienen direcciones, fragmentos, notas y etiquetas, así que deben tratarse como información privada.
 
 ## Permisos
 
@@ -58,8 +58,32 @@ Desde el icono de la extensión se guarda la URL, el título y, si hay una selec
 
 ## Estado del prototipo
 
-El prototipo ya permite guardar páginas desde el popup, el menú contextual o un atajo de teclado, devolver a pendientes una página leída al guardarla otra vez, guardar selecciones, consultar los atajos desde una ayuda desplegable, usar `/` o `Ctrl+F`/`⌘F` para buscar, abrir el primer resultado visible con `Enter` y limpiar de una vez los filtros activos, `Ctrl+S`/`⌘S` para guardar desde el popup, `N` y `Mayús+N` para avanzar o retroceder en pendientes y `Esc` para cerrar una edición, contraer texto expandido o retirar filtros, filtrar por sitio desde el dominio de cada tarjeta y retirar ese filtro al pulsarlo de nuevo, con estado accesible, añadir y quitar etiquetas individualmente o en lote con sugerencias de etiquetas existentes y conservar el foco tras las acciones por lote, filtrar lecturas sin etiqueta y quitar ese filtro volviendo a pulsarlo, con indicación visual y accesible de la etiqueta activa en las tarjetas, gestionar favoritas individualmente o en lote, y bloquear los controles individuales y por lote durante las operaciones incluso si la bandeja se refresca, ver el contador de pendientes en el icono, buscar sin distinguir mayúsculas ni acentos y resaltar las coincidencias en las tarjetas, ver contadores de resultados y de etiquetas según búsqueda y estado, anunciar los resultados incluso cuando un filtro no devuelve lecturas, filtrar por estado, etiqueta, sitio o antigüedad (hoy, ayer, últimos 7, 30 o 90 días, entre 31 y 90 días, y más de 30/90 días) y recordar esos filtros entre sesiones sin sobrescribir cambios simultáneos de otras vistas, ordenar por fecha, título, favoritas primero o sitio A–Z y recordar ese orden entre sesiones, elegir una vista compacta o cómoda y alternar el tema claro u oscuro en la bandeja, el popup y Ajustes, navegar los títulos de las lecturas como encabezados y distinguir las acciones de cada tarjeta por su título y consultar la fecha y hora completa de guardado en cada tarjeta, expandir fragmentos y notas largas con controles accesibles por lectura, guardar ediciones con `Ctrl+Enter`/`⌘Enter`, conservar los borradores y devolver el foco al editor tras refrescos mientras siga visible, y aplicar solo los campos editados para preservar cambios simultáneos de otras vistas, mantener el foco al cambiar filtros desde tarjetas y controles, y al actualizar acciones individuales o por lote, conservar los borradores y el foco de edición cuando la bandeja se refresca desde otra ventana, cargar lecturas en bloques y aclarar el alcance de las acciones por lote en bandejas grandes, también para lectores de pantalla, mantener siempre disponible la descripción del alcance de estas acciones cuando haya resultados, editar lecturas, cambiar el estado leído en lote, recorrer las pendientes visibles en primer plano recordando la última abierta, o abrir pendientes filtradas en bloques de hasta diez y continuar por el siguiente bloque, exportar en JSON, Markdown o CSV, previsualizar importaciones JSON y CSV y rechazar campos de estado y fechas proporcionadas con tipos o valores inválidos, exportar resultados filtrados en los tres formatos, eliminar las lecturas leídas que coincidan con los filtros en lote respetando su estado actual, incluso si cambia desde otra ventana, con opción para deshacer, y deshacer eliminaciones con el botón o `Ctrl+Z`/`⌘Z`, incluso al reabrir el popup durante la sesión actual, tolerando solicitudes repetidas y restauraciones hechas desde otras vistas sin duplicar lecturas ni perder la opción de reintentar si falla una operación, y devolviendo el foco a la lectura restaurada. En ajustes, muestra la versión instalada y permite cambiar el tema compartido, muestra el espacio utilizado respecto al límite reservado para guardar lecturas, avisa antes de alcanzarlo y limita las ediciones que lo aumentarían; la previsualización de importación estima el tamaño resultante, muestra ejemplos de lecturas nuevas se actualiza automáticamente si la bandeja cambia mientras la revisas recibe el foco al abrirse, permite confirmar con Ctrl+Enter/⌘Enter o cancelar con Esc, y devuelve el foco al cerrarse. Incluye una vista completa en pestaña adaptada a pantallas estrechas y copias JSON. También genera un ZIP para distribuirlo. La versión actual es `1.0.18`.
+La versión actual es `1.0.61`.
 
+### Guardado y navegación
+
+- Guarda páginas desde el popup, el menú contextual o un atajo, y guarda selecciones desde el menú contextual.
+- Reabre páginas leídas al guardarlas otra vez y registra la posición al abrir pendientes desde títulos, búsqueda o navegación relativa.
+- Abre pendientes filtradas en bloques de hasta diez, conserva el orden circular y omite lecturas que cambian de estado o dejan de coincidir con los filtros.
+
+### Organización y búsqueda
+
+- Marca lecturas como leídas, pendientes o favoritas; gestiona etiquetas individuales o en lote, notas y fragmentos.
+- Busca en título, dirección, fragmento, nota y etiquetas, sin distinguir mayúsculas ni acentos; resalta y expande las coincidencias en textos largos.
+- Filtra por estado, fecha, etiqueta o sitio; ordena por fecha, título, favoritas o sitio, y recuerda las preferencias entre sesiones.
+
+### Accesibilidad y sincronización
+
+- Incluye atajos de teclado, etiquetas accesibles, anuncios de resultados, foco visible en controles y enlaces, controles para expandir contenido y respeta la preferencia del sistema para reducir el movimiento.
+- Mantiene borradores y foco durante actualizaciones cuando el control sigue disponible; sincroniza cambios entre ventanas.
+- Permite deshacer eliminaciones durante la sesión, con controles accesibles y persistencia coordinada entre vistas.
+
+### Copias de seguridad y almacenamiento
+
+- Exporta la bandeja completa o filtrada como JSON, Markdown, CSV o TSV.
+- Importa JSON, CSV, TSV y texto tabulado de Excel (`.txt`), en UTF-8 o UTF-16 con BOM. Muestra una vista previa y conserva las lecturas existentes al omitir duplicados.
+- Valida columnas, comillas, fechas, estados y espacio disponible antes de importar o guardar cambios.
+- Ajustes muestra la versión instalada y el uso de almacenamiento, y permite cambiar el tema. El script `package.ps1` genera el ZIP de distribución.
 ## Alcance inicial
 
 - Popup con acción para guardar la pestaña actual.
