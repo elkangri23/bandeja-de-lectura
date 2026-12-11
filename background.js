@@ -1,10 +1,12 @@
 importScripts("storage-limits.js");
 
 const STORAGE_KEY = "readings";
+const VIEW_SETTINGS_KEY = "viewSettings";
 const MAX_EXCERPT_LENGTH = 500;
 const MAX_NOTE_LENGTH = 2000;
 
 let mutationQueue = Promise.resolve();
+let viewSettingsQueue = Promise.resolve();
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
@@ -92,12 +94,14 @@ async function handleMessage(message) {
       return updateReading(message.id, message.changes);
     case "import-readings":
       return importReadings(message.readings);
+    case "update-view-settings":
+      return updateViewSettings(message.changes);
     case "mark-readings":
       return markReadings(message.ids, true);
     case "mark-pending-readings":
       return markReadings(message.ids, false);
     case "delete-readings":
-      return deleteReadings(message.ids);
+      return deleteReadings(message.ids, message.onlyRead === true);
     case "restore-readings":
       return restoreReadings(message.readings);
     case "add-tag-to-readings":
@@ -109,6 +113,37 @@ async function handleMessage(message) {
     default:
       throw new Error("La acción solicitada no está disponible.");
   }
+}
+
+function updateViewSettings(changes) {
+  const validators = {
+    sort: (value) => ["newest", "oldest", "title", "favorites", "site"].includes(value),
+    dateFilter: (value) => ["all", "today", "yesterday", "week", "month", "middle", "quarter", "older", "older90"].includes(value),
+    filter: (value) => ["all", "pending", "read", "favorite"].includes(value),
+    tag: (value) => typeof value === "string" && value.length <= MAX_TAG_LENGTH,
+    untagged: (value) => typeof value === "boolean",
+    domain: (value) => typeof value === "string" && value.length <= 253,
+    compact: (value) => typeof value === "boolean",
+    darkMode: (value) => typeof value === "boolean"
+  };
+  if (!changes || typeof changes !== "object" || Array.isArray(changes)) {
+    throw new Error("Las preferencias de vista no son válidas.");
+  }
+  const patch = {};
+  for (const [key, value] of Object.entries(changes)) {
+    if (!validators[key]?.(value)) throw new Error("Las preferencias de vista no son válidas.");
+    patch[key] = value;
+  }
+  if (Object.keys(patch).length === 0) throw new Error("No hay preferencias de vista para guardar.");
+
+  const operation = viewSettingsQueue.then(async () => {
+    const stored = await chrome.storage.local.get(VIEW_SETTINGS_KEY);
+    const settings = { ...(stored[VIEW_SETTINGS_KEY] || {}), ...patch };
+    await chrome.storage.local.set({ [VIEW_SETTINGS_KEY]: settings });
+    return { settings };
+  });
+  viewSettingsQueue = operation.catch(() => undefined);
+  return operation;
 }
 
 async function saveCurrentTab(tabId) {
@@ -287,17 +322,18 @@ function setFavorites(ids, favorite) {
   });
 }
 
-function deleteReadings(ids) {
+function deleteReadings(ids, onlyRead = false) {
   if (!Array.isArray(ids) || ids.length > MAX_READINGS || ids.some((id) => typeof id !== "string")) {
     return Promise.reject(new Error("La selección de lecturas no es válida."));
   }
   const selectedIds = new Set(ids);
   return withReadingMutation((readings) => {
-    const deleted = readings.filter((item) => selectedIds.has(item.id));
+    const deleted = readings.filter((item) => selectedIds.has(item.id) && (!onlyRead || item.read === true));
+    const deletedIds = new Set(deleted.map((item) => item.id));
     return {
       changed: deleted.length > 0,
-      readings: readings.filter((item) => !selectedIds.has(item.id)),
-      result: { deleted }
+      readings: readings.filter((item) => !deletedIds.has(item.id)),
+      result: { deleted, skippedCount: Math.max(0, selectedIds.size - deleted.length) }
     };
   });
 }
@@ -312,19 +348,35 @@ function restoreReadings(values) {
   }
 
   return withReadingMutation((readings) => {
-    const knownIds = new Set(readings.map((item) => item.id));
+    const knownById = new Map(readings.map((item) => [item.id, item]));
     const knownItems = new Set(readings.map((item) => itemKey(item.url, item.excerpt)));
+    const additions = [];
+    let alreadyPresentCount = 0;
     for (const item of restored) {
       const key = itemKey(item.url, item.excerpt);
-      if (knownIds.has(item.id) || knownItems.has(key)) {
-        throw new Error("No se pudieron restaurar todas: alguna ya está en la bandeja.");
+      const existingId = knownById.get(item.id);
+      if (existingId) {
+        if (itemKey(existingId.url, existingId.excerpt) !== key) {
+          throw new Error("No se pudieron restaurar todas: hay un identificador en conflicto.");
+        }
+        alreadyPresentCount += 1;
+        continue;
       }
-      knownIds.add(item.id);
+      if (knownItems.has(key)) {
+        alreadyPresentCount += 1;
+        continue;
+      }
+      knownById.set(item.id, item);
       knownItems.add(key);
+      additions.push(item);
     }
-    const next = [...restored, ...readings].sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
+    const next = [...additions, ...readings].sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
     assertStorageLimits(next);
-    return { changed: true, readings: next, result: { readings: restored } };
+    return {
+      changed: additions.length > 0,
+      readings: next,
+      result: { readings: additions, alreadyPresentCount }
+    };
   });
 }
 
@@ -363,9 +415,15 @@ function updateReading(id, changes) {
     if (readings.some((item) => item.id !== id && item.url === reading.url && item.excerpt === reading.excerpt)) {
       throw new Error("Ya existe otra lectura con esa dirección y fragmento.");
     }
+    const nextReadings = readings.map((item) => item.id === id ? reading : item);
+    const currentBytes = new TextEncoder().encode(JSON.stringify(readings)).length;
+    const nextBytes = new TextEncoder().encode(JSON.stringify(nextReadings)).length;
+    if (nextBytes > MAX_STORAGE_BYTES && nextBytes > currentBytes) {
+      throw new Error("El cambio supera el espacio reservado para guardar lecturas.");
+    }
     return {
       changed: true,
-      readings: readings.map((item) => item.id === id ? reading : item),
+      readings: nextReadings,
       result: { reading }
     };
   });
@@ -416,13 +474,19 @@ function normalizeReading(value, newId = false) {
   if (!isWebUrl(url)) return null;
   if (typeof value.title !== "string" || typeof value.excerpt !== "string") return null;
   if (value.note !== undefined && typeof value.note !== "string") return null;
+  if (value.favorite !== undefined && typeof value.favorite !== "boolean") return null;
+  if (value.read !== undefined && typeof value.read !== "boolean") return null;
+  if (value.createdAt !== undefined && (
+    typeof value.createdAt !== "number" ||
+    !Number.isFinite(value.createdAt) ||
+    Math.abs(value.createdAt) > 8.64e15
+  )) return null;
   const note = value.note || "";
   const tags = normalizeTags(value.tags);
   if (tags === null) return null;
   if (url.length > 4096 || value.title.length > 500 || value.excerpt.length > MAX_EXCERPT_LENGTH || note.length > MAX_NOTE_LENGTH) return null;
 
-  const timestamp = Number(value.createdAt);
-  const createdAt = Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15 ? timestamp : Date.now();
+  const createdAt = value.createdAt ?? Date.now();
   return {
     id: !newId && typeof value.id === "string" ? value.id : crypto.randomUUID(),
     url,

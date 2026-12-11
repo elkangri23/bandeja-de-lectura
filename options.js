@@ -86,8 +86,7 @@ async function toggleTheme() {
   applyTheme(next);
 
   try {
-    const stored = await chrome.storage.local.get(VIEW_SETTINGS_KEY);
-    await chrome.storage.local.set({ [VIEW_SETTINGS_KEY]: { ...stored[VIEW_SETTINGS_KEY], darkMode: next } });
+    await saveViewSettingsChanges({ darkMode: next });
   } catch {
     applyTheme(previous);
     setStatus("No se pudo guardar la preferencia de tema.", true);
@@ -364,6 +363,7 @@ function renderImportPreviewItems(readings) {
 
 async function confirmImport() {
   if (!pendingImport || !pendingImportCanFit) return;
+  let previewClosed = false;
   setBusy(true);
   setStatus("Importando la copia…");
 
@@ -382,6 +382,7 @@ async function confirmImport() {
     pendingImportCanFit = false;
     pendingImportSnapshot = null;
     elements.importPreview.hidden = true;
+    previewClosed = true;
     setStatus(result.addedCount === 0
       ? `No se añadieron lecturas; ${result.duplicateCount} ${result.duplicateCount === 1 ? "ya estaba guardada" : "ya estaban guardadas"}.`
       : `Importadas ${result.addedCount} ${result.addedCount === 1 ? "lectura nueva" : "lecturas nuevas"}; omitidas ${result.duplicateCount} repetidas.`);
@@ -389,6 +390,7 @@ async function confirmImport() {
     setStatus(error.message || "No se pudo importar la copia.", true);
   } finally {
     setBusy(false);
+    if (previewClosed) elements.chooseImportButton.focus();
   }
 }
 
@@ -399,6 +401,7 @@ function cancelImport() {
   elements.importPreview.hidden = true;
   setStatus("Importación cancelada.");
   updateBusyState(false);
+  elements.chooseImportButton.focus();
 }
 
 function normalizeReading(value) {
@@ -408,12 +411,17 @@ function normalizeReading(value) {
   if (typeof value.title !== "string" || typeof value.excerpt !== "string") return null;
   if (value.note !== undefined && typeof value.note !== "string") return null;
   if (value.favorite !== undefined && typeof value.favorite !== "boolean") return null;
+  if (value.read !== undefined && typeof value.read !== "boolean") return null;
+  if (value.createdAt !== undefined && (
+    typeof value.createdAt !== "number" ||
+    !Number.isFinite(value.createdAt) ||
+    Math.abs(value.createdAt) > 8.64e15
+  )) return null;
   if (value.tags !== undefined && (!Array.isArray(value.tags) || value.tags.length > MAX_TAGS_PER_READING || value.tags.some((tag) => typeof tag !== "string" || tag.trim().length > MAX_TAG_LENGTH))) return null;
   if (url.length > 4096 || value.title.length > 500 || value.excerpt.length > 500) return null;
   if ((value.note || "").length > 2000) return null;
 
-  const timestamp = Number(value.createdAt);
-  const createdAt = Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15 ? timestamp : Date.now();
+  const createdAt = value.createdAt ?? Date.now();
   return {
     id: crypto.randomUUID(),
     url,

@@ -143,6 +143,7 @@ h1 { margin: 0; font-size: 25px; letter-spacing: -.04em; }
 .domain { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .domain-filter { max-width: 70%; padding: 0; overflow: hidden; border: 0; color: inherit; background: transparent; cursor: pointer; font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .domain-filter:hover { color: #355c45; text-decoration: underline; }
+.domain-filter[aria-pressed="true"] { color: #355c45; font-weight: 700; text-decoration: underline; }
 .domain-filter:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
 .reading-heading { margin: 0; font-size: inherit; font-weight: inherit; }
 .reading-title { display: block; margin-top: 6px; color: #29372d; font-size: 13px; font-weight: 650; line-height: 1.35; text-decoration: none; }
@@ -251,6 +252,7 @@ body.is-dark .edit-field { color: #bac5bb; }
 body.is-dark .note-preview strong { color: #c8dfca; }
 body.is-dark .reading-title:hover,
 body.is-dark .domain-filter:hover { color: #c8dfca; }
+body.is-dark .domain-filter[aria-pressed="true"] { color: #c8dfca; }
 body.is-dark .edit-form { border-color: #39443b; }
 body.is-dark .edit-field input:focus,
 body.is-dark .edit-field textarea:focus { border-color: #70917a; }

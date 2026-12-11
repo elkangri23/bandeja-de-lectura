@@ -30,6 +30,7 @@ body.inbox-page {
 .inbox-page .density-toggle:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
 .inbox-page .tag-filters { gap: 8px; margin-top: 10px; }
 .inbox-page .tag-filter-button { padding: 6px 11px; font-size: 11px; }
+.inbox-page .bulk-scope-note { margin: 10px 0 0; color: #788279; font-size: 11px; line-height: 1.45; }
 .inbox-page .bulk-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .inbox-page .export-format-control select { min-height: 34px; padding: 0 8px; border: 1px solid #dce5db; border-radius: 9px; color: #526e59; background: #fff; font: inherit; font-size: 11px; }
 .inbox-page .export-format-control select:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
@@ -144,4 +145,5 @@ body.inbox-page.is-dark .bulk-tag-form button.remove-visible-tag:hover:not(:disa
 body.inbox-page.is-dark .bulk-tag-form input { border-color: #39443b; color: #dbe4dc; background: #232b25; }
 body.inbox-page.is-dark .bulk-tag-form input:focus { outline-color: #2c3b2e; }
 body.inbox-page.is-dark .inbox-intro { color: #aeb9af; }
+body.inbox-page.is-dark .bulk-scope-note { color: #9da99e; }
 body.inbox-page.is-dark footer a { color: #b8d2ba; }

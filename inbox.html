@@ -66,31 +66,32 @@
       </div>
       <nav class="tag-filters site-filter" id="site-filter" aria-label="Filtro por sitio" hidden></nav>
       <nav class="tag-filters" id="tag-filters" aria-label="Filtrar por etiqueta" hidden></nav>
+      <p class="bulk-scope-note" id="bulk-scope-note" hidden>Las acciones de lote incluyen todos los resultados filtrados, aunque aún no estén cargados; abrir páginas se limita a 10 por vez.</p>
       <div class="bulk-actions">
         <button class="bulk-next-button" id="open-next-pending" type="button" aria-keyshortcuts="N" title="Atajo: N" hidden>Abrir siguiente pendiente</button>
         <button class="bulk-next-button" id="open-previous-pending" type="button" aria-keyshortcuts="Shift+N" title="Atajo: Mayús+N" hidden>Abrir pendiente anterior</button>
-        <button class="bulk-open-button" id="open-visible-pending" type="button" hidden>Abrir pendientes visibles</button>
+        <button class="bulk-open-button" id="open-visible-pending" type="button" aria-describedby="bulk-scope-note" hidden>Abrir pendientes filtradas</button>
         <label class="export-format-control" id="export-format-control" hidden>
           <span class="visually-hidden">Formato de exportación</span>
-          <select id="export-format" aria-label="Formato de exportación">
+          <select id="export-format" aria-label="Formato de exportación" aria-describedby="bulk-scope-note">
             <option value="json">JSON</option>
             <option value="markdown">Markdown</option>
             <option value="csv">CSV</option>
           </select>
         </label>
-        <button class="bulk-export-button" id="export-visible" type="button" hidden>Exportar visibles</button>
-        <button class="bulk-favorite-button" id="toggle-visible-favorites" type="button" hidden>Marcar favoritas visibles</button>
-        <button class="bulk-read-button" id="mark-visible-read" type="button" hidden>Marcar pendientes visibles</button>
-        <button class="bulk-pending-button" id="mark-visible-pending" type="button" hidden>Volver a pendientes</button>
-        <button class="bulk-delete-button" id="delete-visible-read" type="button" hidden>Eliminar leídas visibles</button>
+        <button class="bulk-export-button" id="export-visible" type="button" aria-describedby="bulk-scope-note" hidden>Exportar filtradas</button>
+        <button class="bulk-favorite-button" id="toggle-visible-favorites" type="button" aria-describedby="bulk-scope-note" hidden>Marcar favoritas filtradas</button>
+        <button class="bulk-read-button" id="mark-visible-read" type="button" aria-describedby="bulk-scope-note" hidden>Marcar leídas filtradas</button>
+        <button class="bulk-pending-button" id="mark-visible-pending" type="button" aria-describedby="bulk-scope-note" hidden>Volver a pendientes filtradas</button>
+        <button class="bulk-delete-button" id="delete-visible-read" type="button" aria-describedby="bulk-scope-note" hidden>Eliminar leídas filtradas</button>
       </div>
-      <form class="bulk-tag-form" id="tag-visible-form" hidden>
+      <form class="bulk-tag-form" id="tag-visible-form" aria-describedby="bulk-scope-note" hidden>
         <label>
-          <span class="visually-hidden">Etiqueta que quieres añadir o quitar de las lecturas visibles</span>
-          <input id="tag-visible-input" type="text" list="tag-suggestions" maxlength="32" autocomplete="off" placeholder="Etiqueta para añadir o quitar…">
+          <span class="visually-hidden">Etiqueta que quieres añadir o quitar de las lecturas filtradas</span>
+          <input id="tag-visible-input" type="text" list="tag-suggestions" maxlength="32" autocomplete="off" aria-describedby="bulk-scope-note" placeholder="Etiqueta para añadir o quitar…">
         </label>
-        <button type="submit">Añadir a visibles</button>
-        <button class="remove-visible-tag" id="remove-visible-tag" type="button" disabled>Quitar de visibles</button>
+        <button type="submit" aria-describedby="bulk-scope-note">Añadir a filtradas</button>
+        <button class="remove-visible-tag" id="remove-visible-tag" type="button" aria-describedby="bulk-scope-note" disabled>Quitar de filtradas</button>
       </form>
 
       <p class="results-summary" id="results-summary" aria-live="polite" aria-atomic="true"></p>
