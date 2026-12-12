@@ -152,8 +152,28 @@ Archivos principales:
 - `options.html`, `options.css` y `options.js`: ajustes, importación y exportación.
 - `export-utils.js`: funciones para leer y generar formatos de intercambio.
 
-## Alcance
+## Estado del proyecto
 
-La extensión está pensada para guardar y organizar lecturas en un perfil de navegador. No incluye sincronización propia entre dispositivos, cuentas, extracción automática del contenido completo de los artículos ni servicio web. El almacenamiento se limita a la información guardada en la extensión: la página original seguirá necesitando conexión a Internet si el sitio la requiere.
+La versión actual es `1.0.183`. El código fuente y el paquete ZIP permiten instalar la extensión localmente en navegadores Chromium compatibles.
 
-**Versión documentada:** `1.0.183`.
+### Hecho
+
+- Guardado de páginas y selecciones desde el popup, el atajo de teclado y el menú contextual.
+- Bandeja local con estados pendiente/leída, favoritos, etiquetas, fragmentos y notas; edición, búsqueda avanzada, filtros, orden, acciones en lote y deshacer eliminaciones.
+- Añadido manual de URL y pegado de listas, con vista previa y soporte para notas, enlaces Markdown y citas copiadas desde la propia bandeja.
+- Copia de seguridad e importación/exportación en JSON, Markdown, CSV, TSV, listas URL y marcadores HTML; también admite `.url` y `.webloc`.
+- Ajustes de tema y vista, indicador de almacenamiento y empaquetado mediante `package.ps1`.
+- README con instrucciones de instalación, uso, permisos y formatos.
+
+### Pendiente para validar y distribuir
+
+- Hacer una pasada manual de aceptación en Chrome y Edge: instalar, guardar páginas y selecciones, editar, buscar, importar/exportar y comprobar la persistencia tras reiniciar el navegador.
+- Incorporar una suite automatizada de pruebas. El repositorio todavía no contiene pruebas automatizadas ni integración continua.
+- Si se quiere publicar en una tienda, preparar y completar por separado el proceso de publicación, incluidos los materiales y metadatos de la ficha.
+
+### Fuera del alcance actual
+
+- Cuentas, servidor propio y sincronización automática entre dispositivos. Para transferir datos se usan las copias de seguridad.
+- Descarga o extracción automática del contenido completo de los artículos. La extensión guarda los datos indicados y la página original puede seguir necesitando conexión a Internet.
+
+Estos puntos pendientes no impiden cargar la extensión localmente desde `chrome://extensions` o `edge://extensions`.
