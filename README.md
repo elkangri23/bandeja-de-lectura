@@ -4,9 +4,57 @@
 
 La extensión guarda los datos en el almacenamiento local del navegador. No necesitas crear una cuenta y la extensión no envía tu bandeja a un servidor propio. Los datos no se sincronizan entre dispositivos automáticamente: puedes moverlos mediante una copia de seguridad.
 
+## Contenido
+
+- [Problema que resuelve](#qué-problema-resuelve)
+- [Alcance](#alcance)
+- [Funciones principales](#funciones-principales)
+- [Instalación](#instalación)
+- [Arrancar y usar](#arrancar-y-abrir-la-aplicación)
+- [Buscar y filtrar](#buscar-y-filtrar)
+- [Copias e importación](#importar-exportar-y-hacer-copias)
+- [Privacidad y permisos](#privacidad-y-permisos)
+- [Desarrollo y empaquetado](#desarrollo)
+- [Comprobar la funcionalidad](#comprobar-la-funcionalidad)
+- [Estado y pendientes](#estado-del-proyecto)
+
 ## Qué problema resuelve
 
 Cuando encuentras algo interesante mientras trabajas, estudias o navegas, dejarlo abierto en una pestaña o enviártelo por mensaje hace difícil recuperarlo más tarde. La extensión guarda el enlace y su contexto en un solo lugar. Después puedes buscarlo, clasificarlo y retomar tu lectura, sin depender de una colección de pestañas abiertas.
+
+## Alcance
+
+### Incluido
+
+- Guardar páginas web, direcciones introducidas manualmente y fragmentos seleccionados.
+- Organizar lecturas localmente con estado, favoritos, etiquetas, notas y fechas.
+- Buscar, filtrar, ordenar, editar, copiar, imprimir y aplicar acciones a varias lecturas.
+- Importar y exportar copias en formatos habituales para trasladar datos entre perfiles.
+- Ajustar el tema y la densidad visual.
+
+### Fuera del alcance actual
+
+- Cuentas, servidor, colaboración o sincronización automática entre dispositivos.
+- Descargar o extraer el artículo completo. Se guarda la URL y el contexto indicado; la página original puede requerir conexión y seguir disponible.
+- Publicación en Chrome Web Store o Microsoft Edge Add-ons. El repositorio permite instalar la extensión localmente; cada tienda requiere preparar una ficha y seguir su propio proceso de publicación.
+
+## Stack y arquitectura
+
+- JavaScript, HTML y CSS, sin framework de interfaz.
+- Chrome Extensions API con Manifest V3: popup, página de opciones, bandeja completa y service worker en segundo plano.
+- `chrome.storage.local` conserva lecturas y preferencias en el perfil; `chrome.storage.session` mantiene el estado temporal para deshacer eliminaciones.
+- PowerShell crea el ZIP de distribución. No hay `npm`, dependencias externas ni paso de compilación.
+
+Flujo de una operación: la interfaz envía un mensaje al service worker; este valida los datos, serializa mutaciones concurrentes y escribe en el almacenamiento. Los cambios se notifican a las pantallas abiertas para refrescar la bandeja. La búsqueda, los filtros y el orden se aplican en el navegador.
+
+## Decisiones de diseño
+
+- **Local primero:** los datos no salen del perfil hacia un servidor propio. A cambio, no hay sincronización; se transfieren mediante una copia exportada.
+- **Un almacenamiento compartido:** popup, bandeja y opciones trabajan sobre los mismos datos y preferencias.
+- **Validación centralizada:** el service worker aplica límites y normaliza operaciones de escritura, incluso cuando hay varias ventanas abiertas.
+- **Importación aditiva:** se ofrece vista previa, se añaden lecturas nuevas y se omiten duplicados; la importación no borra ni reemplaza lo existente.
+- **Permisos acotados:** la pestaña se consulta después de una acción del usuario; no se solicita acceso permanente a todas las páginas.
+- **Límites explícitos:** se restringen campos, cantidad de lecturas y tamaño para proteger el almacenamiento local.
 
 ## Funciones principales
 
@@ -22,12 +70,15 @@ Cuando encuentras algo interesante mientras trabajas, estudias o navegas, dejarl
 
 La extensión no requiere dependencias ni un paso de compilación. Necesitas Chrome o un navegador basado en Chromium compatible con extensiones de Chrome, como Microsoft Edge.
 
+No necesitas instalar Node.js ni iniciar un servidor web: la extensión se ejecuta dentro del navegador.
+
 ### Cargar el proyecto desde el código fuente
 
 1. Clona el repositorio o descarga el proyecto y descomprímelo:
 
    ```powershell
    git clone https://github.com/elkangri23/bandeja-de-lectura.git
+   cd bandeja-de-lectura
    ```
 
 2. Abre `chrome://extensions` en Chrome o `edge://extensions` en Edge.
@@ -36,6 +87,10 @@ La extensión no requiere dependencias ni un paso de compilación. Necesitas Chr
 5. Si quieres tenerla siempre a mano, fija **Bandeja de lectura** en la barra de herramientas del navegador.
 
 Al cambiar los archivos del proyecto, vuelve a cargar la extensión desde la página de extensiones para aplicar los cambios.
+
+### Arrancar y abrir la aplicación
+
+Después de cargar la carpeta, pulsa el icono de la extensión para abrir el popup. Desde ahí puedes guardar la página activa o abrir la bandeja completa y los ajustes. El navegador arranca el service worker cuando necesita atender acciones de fondo; no hay un proceso de servidor independiente.
 
 ### Crear un ZIP
 
@@ -72,6 +127,15 @@ Abre el popup para consultar la lista y la bandeja completa para trabajar con m�
 - copiar el enlace de una lectura como URL o Markdown con su título, o copiar su nota o fragmento guardados.
 
 El tema claro u oscuro y las preferencias de orden y filtros se conservan en este navegador.
+
+### Límites de datos
+
+- Hasta 5.000 lecturas y un presupuesto reservado de 8 MiB para la bandeja.
+- Hasta 10 etiquetas por lectura, de 32 caracteres cada una.
+- Fragmento de hasta 500 caracteres, nota de hasta 2.000 y URL de hasta 4.096 caracteres.
+- Importación de hasta 50 archivos y 12 MiB en total.
+
+El panel de ajustes muestra el recuento y el espacio usado. El navegador también aplica sus propias cuotas al almacenamiento.
 
 ### Atajos de teclado
 
@@ -126,6 +190,23 @@ La importación muestra una vista previa antes de guardar. Puedes seleccionar o 
 
 Para trasladar la bandeja a otro navegador o dispositivo, exporta una copia y llévala allí de forma segura. Luego instala la extensión en el otro navegador e importa el archivo.
 
+## Comprobar la funcionalidad
+
+El repositorio todavía no incluye pruebas automatizadas ni integración continua. Para una aceptación manual, utiliza un perfil de prueba o una bandeja sin datos importantes:
+
+- [ ] Carga la carpeta con `manifest.json`; el navegador muestra la extensión habilitada y su icono.
+- [ ] Guarda una página desde el icono y verifica título, URL y ausencia de duplicados.
+- [ ] Selecciona texto en una página, usa el menú contextual y comprueba que queda como fragmento.
+- [ ] Añade una URL con nota y etiquetas; edita título, estado y favorito desde la bandeja.
+- [ ] Busca por título o dominio y combina filtros de estado, fecha, sitio y etiqueta.
+- [ ] Prueba una acción de lote y deshaz una eliminación en la misma sesión.
+- [ ] Selecciona un archivo pequeño para importar; cancela la vista previa y comprueba que no cambió la bandeja. Después repite y confirma.
+- [ ] Exporta JSON y otro formato y comprueba que los archivos descargados contienen los datos esperados.
+- [ ] Cierra y vuelve a abrir el navegador; confirma la persistencia de lecturas y preferencias.
+- [ ] Abre Ajustes y comprueba que se muestran el recuento y el espacio usado.
+
+Haz las pruebas de importación con archivos de ensayo. No uses como entorno de prueba una bandeja que contenga datos únicos sin antes exportar una copia.
+
 ## Privacidad y permisos
 
 La bandeja se conserva con el almacenamiento local del navegador. La extensión no necesita cuenta ni servidor. Las copias exportadas pueden contener enlaces, fragmentos y notas personales; guárdalas en un lugar privado.
@@ -143,6 +224,18 @@ Solo se aceptan direcciones web `http` y `https`. Las páginas internas del nave
 
 El proyecto utiliza **JavaScript**, **HTML** y **CSS**, con **Chrome Extensions API y Manifest V3**. No tiene una cadena de compilación. `package.ps1` crea el ZIP de distribución.
 
+Para desarrollar, clona el repositorio, carga la carpeta en la página de extensiones y edita los archivos. Pulsa **Recargar** en la tarjeta de la extensión para aplicar cambios; vuelve a abrir el popup o las páginas de opciones después de recargar. Los cambios en el service worker también requieren recargar la extensión.
+
+### Empaquetado
+
+En Windows, desde PowerShell en la carpeta del proyecto, ejecuta:
+
+```powershell
+.\package.ps1
+```
+
+El script lee la versión de `manifest.json`, comprueba que existan los archivos necesarios y crea `dist/bandeja-de-lectura-v<VERSION>.zip`. El ZIP contiene la extensión y el README, no `.git`; descomprímelo antes de cargarlo en el navegador.
+
 Archivos principales:
 
 - `manifest.json`: versión, permisos y puntos de entrada de la extensión.
@@ -151,6 +244,18 @@ Archivos principales:
 - `inbox.html` e `inbox.css`: estructura y estilos de la bandeja en pestaña.
 - `options.html`, `options.css` y `options.js`: ajustes, importación y exportación.
 - `export-utils.js`: funciones para leer y generar formatos de intercambio.
+- `storage-limits.js`: límites compartidos y actualización de preferencias.
+- `package.ps1`: comprobación de archivos requeridos y creación del ZIP.
+- `generate-icons.ps1`: generación de los iconos del proyecto.
+
+## Solución de problemas
+
+- **No aparece el icono:** confirma que la extensión está habilitada y fíjala desde el menú de extensiones.
+- **No se guarda la página:** solo se aceptan direcciones `http` y `https`; las páginas `chrome://` o `edge://` no se pueden capturar.
+- **No aparecen los cambios de código:** pulsa **Recargar** en la tarjeta de la extensión y vuelve a abrir popup, bandeja u opciones.
+- **No se puede guardar o importar:** revisa el espacio disponible, el límite de 5.000 lecturas y el presupuesto de 8 MiB.
+- **No encuentras una lectura:** comprueba los filtros activos. Una importación omite duplicados y no reemplaza lecturas existentes.
+- **El atajo no responde:** revisa `chrome://extensions/shortcuts` o `edge://extensions/shortcuts` por si hay un conflicto.
 
 ## Estado del proyecto
 
@@ -167,13 +272,13 @@ La versión actual es `1.0.183`. El código fuente y el paquete ZIP permiten ins
 
 ### Pendiente para validar y distribuir
 
-- Hacer una pasada manual de aceptación en Chrome y Edge: instalar, guardar páginas y selecciones, editar, buscar, importar/exportar y comprobar la persistencia tras reiniciar el navegador.
-- Incorporar una suite automatizada de pruebas. El repositorio todavía no contiene pruebas automatizadas ni integración continua.
-- Si se quiere publicar en una tienda, preparar y completar por separado el proceso de publicación, incluidos los materiales y metadatos de la ficha.
+- Completar y registrar la aceptación manual en Chrome y Edge con la lista de [Comprobar la funcionalidad](#comprobar-la-funcionalidad).
+- Incorporar pruebas automatizadas y CI en una tarea de desarrollo específica.
+- Si se decide publicar en tiendas, preparar capturas, descripción, metadatos, los paquetes requeridos y la política de privacidad que solicite cada plataforma.
 
 ### Fuera del alcance actual
 
 - Cuentas, servidor propio y sincronización automática entre dispositivos. Para transferir datos se usan las copias de seguridad.
 - Descarga o extracción automática del contenido completo de los artículos. La extensión guarda los datos indicados y la página original puede seguir necesitando conexión a Internet.
 
-Estos puntos pendientes no impiden cargar la extensión localmente desde `chrome://extensions` o `edge://extensions`.
+La ausencia de pruebas automatizadas significa que los flujos deben revisarse manualmente antes de distribuir cada cambio. Estos puntos no impiden cargar la extensión localmente desde `chrome://extensions` o `edge://extensions`.
