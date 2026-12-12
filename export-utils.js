@@ -42,6 +42,75 @@ function createTsvBackup(readings) {
   return createDelimitedBackup(readings, "\t");
 }
 
+function createUrlListBackup(readings) {
+  return readings.flatMap((item) => {
+    const lines = [`# Título: ${String(item.title || "").replace(/\s+/g, " ").trim()}`];
+    if (item.tags?.length) lines.push(`# Etiquetas: ${item.tags.join(", ")}`);
+    if (item.favorite) lines.push("# Favorita: Sí");
+    if (item.read) lines.push("# Leída: Sí");
+    lines.push(item.url);
+    return lines;
+  }).join("\n") + (readings.length ? "\n" : "");
+}
+
+function createBookmarkHtml(readings) {
+  const root = { items: [], folders: new Map() };
+  for (const item of readings) {
+    let folder = root;
+    for (const tag of item.tags || []) {
+      if (!folder.folders.has(tag)) folder.folders.set(tag, { name: tag, items: [], folders: new Map() });
+      folder = folder.folders.get(tag);
+    }
+    folder.items.push(item);
+  }
+  const bookmarkLines = renderBookmarkFolder(root);
+  return [
+    "<!DOCTYPE NETSCAPE-Bookmark-file-1>",
+    '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">',
+    "<TITLE>Bandeja de lectura</TITLE>",
+    "<H1>Bandeja de lectura</H1>",
+    "<DL><p>",
+    ...bookmarkLines,
+    "</DL><p>"
+  ].join("\n") + "\n";
+}
+
+function renderBookmarkFolder(folder) {
+  const lines = folder.items.map((item) => {
+    const timestamp = Number(item.createdAt);
+    const addDate = Number.isFinite(timestamp) && timestamp >= 0 && timestamp <= 8.64e15
+      ? ` ADD_DATE="${Math.floor(timestamp / 1000)}"`
+      : "";
+    const tags = item.tags?.length ? ` TAGS="${escapeHtmlAttribute(item.tags.join(", "))}"` : "";
+    const attributes = [
+      `HREF="${escapeHtmlAttribute(item.url)}"${addDate}${tags}`,
+      `EXCERPT="${escapeHtmlAttribute(item.excerpt || "")}"`,
+      `NOTE="${escapeHtmlAttribute(item.note || "")}"`,
+      `FAVORITE="${item.favorite ? "1" : "0"}"`,
+      `READ="${item.read ? "1" : "0"}"`
+    ].join(" ");
+    return `<DT><A ${attributes}>${escapeHtml(item.title || item.url)}</A>`;
+  });
+  for (const child of folder.folders.values()) {
+    lines.push(`<DT><H3>${escapeHtml(child.name)}</H3>`, "<DL><p>", ...renderBookmarkFolder(child), "</DL><p>");
+  }
+  return lines;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[character]);
+}
+
+function escapeHtmlAttribute(value) {
+  return escapeHtml(value).replace(/\r/g, "&#13;").replace(/\n/g, "&#10;").replace(/\t/g, "&#9;");
+}
+
 function createDelimitedBackup(readings, delimiter) {
   const tagHeaders = Array.from({ length: MAX_TAGS_PER_READING }, (_value, index) => `Etiqueta ${index + 1}`);
   const headers = ["Título", "URL", "Fragmento", "Nota", "Favorita", "Leída", "Fecha de guardado", ...tagHeaders];

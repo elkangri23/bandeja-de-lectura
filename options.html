@@ -44,21 +44,24 @@
         <div class="panel-copy">
           <p class="panel-kicker">PORTABILIDAD</p>
           <h2 id="backup-title">Copia de seguridad</h2>
-          <p>Descarga una copia JSON para restaurar o transferir la bandeja, una versión Markdown para leerla en otras aplicaciones o un CSV o TSV para abrirlo en una hoja de cálculo. Puedes importar copias JSON, CSV, TSV o texto tabulado de Excel; la fusión añade lecturas nuevas y conserva las que ya tienes.</p>
+          <p>Descarga una copia JSON para restaurar o transferir la bandeja, Markdown para leerla en otras aplicaciones, una lista de URL, CSV o TSV para una hoja de cálculo o marcadores HTML para un navegador. El HTML conserva notas, fragmentos, etiquetas y estados si vuelves a importarlo en Bandeja. Puedes importar copias JSON, CSV, TSV, listas de URL, accesos directos web de Windows o macOS y marcadores HTML; la fusión añade lecturas nuevas y conserva las que ya tienes.</p>
         </div>
         <div class="backup-actions">
           <button class="button primary" id="export-backup" type="button">Descargar copia</button>
           <button class="button secondary" id="export-markdown" type="button">Exportar Markdown</button>
           <button class="button secondary" id="export-csv" type="button">Exportar CSV</button>
           <button class="button secondary" id="export-tsv" type="button">Exportar TSV</button>
+          <button class="button secondary" id="export-urls" type="button">Exportar lista de URL</button>
+          <button class="button secondary" id="export-bookmarks" type="button">Exportar marcadores HTML</button>
           <button class="button secondary" id="choose-import" type="button">Importar copia</button>
-          <input id="import-file" type="file" accept=".json,.csv,.tsv,.txt,application/json,text/csv,text/tab-separated-values,text/plain" hidden>
+          <input id="import-file" type="file" accept=".json,.csv,.tsv,.txt,.html,.htm,.url,.webloc,application/json,text/csv,text/tab-separated-values,text/plain,text/html" hidden>
         </div>
-        <div class="import-dropzone" id="import-dropzone" role="region" aria-label="Zona para soltar una copia JSON, CSV, TSV o texto tabulado">
-          También puedes arrastrar aquí una copia JSON, CSV, TSV o texto tabulado
+        <div class="import-dropzone" id="import-dropzone" role="region" aria-label="Zona para soltar una copia JSON, CSV, TSV, texto, acceso directo web o marcadores HTML">
+          También puedes arrastrar aquí una copia JSON, CSV, TSV, texto, acceso directo web o marcadores HTML
         </div>
         <section class="import-preview" id="import-preview" aria-labelledby="import-preview-title" hidden>
           <h3 id="import-preview-title">Resumen antes de importar</h3>
+          <p class="import-preview-file" id="import-preview-file"></p>
           <p id="import-preview-summary" tabindex="-1"></p>
           <div id="import-preview-samples" class="import-preview-samples" hidden>
             <h4>Ejemplos de lecturas nuevas</h4>

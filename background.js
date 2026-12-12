@@ -3,7 +3,9 @@ importScripts("storage-limits.js");
 const STORAGE_KEY = "readings";
 const VIEW_SETTINGS_KEY = "viewSettings";
 const DELETE_UNDO_KEY = "deleteUndo";
+const DELETE_UNDO_TOKEN_KEY = "deleteUndoToken";
 const LAST_OPENED_PENDING_KEY = "lastOpenedPendingUrl";
+const LAST_OPENED_PENDING_TOKEN_KEY = "lastOpenedPendingToken";
 const MAX_EXCERPT_LENGTH = 500;
 const MAX_NOTE_LENGTH = 2000;
 
@@ -86,6 +88,8 @@ async function handleMessage(message) {
   switch (message.type) {
     case "save-current-page":
       return saveCurrentTab(message.tabId);
+    case "save-url":
+      return saveUrl(message.url, message.title);
     case "toggle-reading":
       return toggleReading(message.id);
     case "toggle-favorite":
@@ -101,9 +105,16 @@ async function handleMessage(message) {
     case "update-view-settings":
       return updateViewSettings(message.changes);
     case "clear-delete-undo":
-      return clearDeleteUndo(message.ids);
+      return clearDeleteUndo(message.ids, message.token);
     case "remember-opened-pending":
       return rememberOpenedPending(message.url);
+    case "rollback-opened-pending":
+      return rollbackRememberedPending(
+        message.expectedUrl,
+        message.expectedToken,
+        message.previousUrl,
+        message.previousToken
+      );
     case "mark-readings":
       return markReadings(message.ids, true);
     case "mark-pending-readings":
@@ -154,17 +165,20 @@ function updateViewSettings(changes) {
   return operation;
 }
 
-function clearDeleteUndo(ids) {
+function clearDeleteUndo(ids, expectedToken) {
   if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_READINGS || ids.some((id) => typeof id !== "string")) {
     throw new Error("La selección para deshacer no es válida.");
   }
   const expectedIds = new Set(ids);
   return withDeleteUndoMutation(async () => {
-    const stored = await chrome.storage.session.get(DELETE_UNDO_KEY);
+    const stored = await chrome.storage.session.get([DELETE_UNDO_KEY, DELETE_UNDO_TOKEN_KEY]);
     const currentItems = stored[DELETE_UNDO_KEY];
-    const matches = Array.isArray(currentItems) && currentItems.length === expectedIds.size &&
+    const idsMatch = Array.isArray(currentItems) && currentItems.length === expectedIds.size &&
       currentItems.every((item) => expectedIds.has(item?.id));
-    if (matches) await chrome.storage.session.remove(DELETE_UNDO_KEY);
+    const matches = typeof expectedToken === "string"
+      ? stored[DELETE_UNDO_TOKEN_KEY] === expectedToken
+      : !stored[DELETE_UNDO_TOKEN_KEY] && idsMatch;
+    if (matches) await chrome.storage.session.remove([DELETE_UNDO_KEY, DELETE_UNDO_TOKEN_KEY]);
     return { cleared: matches };
   });
 }
@@ -185,19 +199,78 @@ async function saveCurrentTab(tabId) {
   });
 }
 
+function saveUrl(value, titleValue = "") {
+  if (typeof value !== "string") throw new Error("Introduce una dirección web válida.");
+  const enteredUrl = value.trim();
+  if (enteredUrl.length > 4096) throw new Error("La dirección no puede superar los 4096 caracteres.");
+  const hasExplicitScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(enteredUrl);
+  if (hasExplicitScheme && !/^https?:\/\//i.test(enteredUrl)) {
+    throw new Error("Solo puedes guardar direcciones con protocolo http o https.");
+  }
+  const rawUrl = /^https?:\/\//i.test(enteredUrl) ? enteredUrl : `https://${enteredUrl}`;
+  if (!isWebUrl(rawUrl)) {
+    throw new Error("Introduce una dirección web válida con protocolo http o https.");
+  }
+  if (typeof titleValue !== "string" || titleValue.trim().length > 500) {
+    throw new Error("El título no puede superar los 500 caracteres.");
+  }
+  const url = new URL(rawUrl).href;
+  if (url.length > 4096) throw new Error("La dirección no puede superar los 4096 caracteres.");
+  return saveReading({ url, title: titleValue.trim() || hostnameFrom(url), excerpt: "" });
+}
+
 function rememberOpenedPending(value) {
   if (typeof value !== "string" || value.length > 4096 || !isWebUrl(value)) {
     throw new Error("La dirección de la lectura abierta no es válida.");
   }
+  const token = crypto.randomUUID();
   const operation = lastOpenedPendingQueue.then(async () => {
-    await chrome.storage.local.set({ [LAST_OPENED_PENDING_KEY]: value });
-    return { url: value };
+    const previous = await chrome.storage.local.get([LAST_OPENED_PENDING_KEY, LAST_OPENED_PENDING_TOKEN_KEY]);
+    await chrome.storage.local.set({
+      [LAST_OPENED_PENDING_KEY]: value,
+      [LAST_OPENED_PENDING_TOKEN_KEY]: token
+    });
+    return {
+      url: value,
+      token,
+      previousUrl: previous[LAST_OPENED_PENDING_KEY],
+      previousToken: previous[LAST_OPENED_PENDING_TOKEN_KEY]
+    };
+  });
+  lastOpenedPendingQueue = operation.catch(() => undefined);
+  return operation;
+}
+
+function rollbackRememberedPending(expectedUrl, expectedToken, previousUrl, previousToken) {
+  if (typeof expectedUrl !== "string" || expectedUrl.length > 4096 || !isWebUrl(expectedUrl)) {
+    return Promise.reject(new Error("La dirección de la lectura abierta no es válida."));
+  }
+  if (typeof expectedToken !== "string" || expectedToken.length > 128) {
+    return Promise.reject(new Error("El identificador de navegación no es válido."));
+  }
+  const operation = lastOpenedPendingQueue.then(async () => {
+    const stored = await chrome.storage.local.get([LAST_OPENED_PENDING_KEY, LAST_OPENED_PENDING_TOKEN_KEY]);
+    if (stored[LAST_OPENED_PENDING_KEY] !== expectedUrl || stored[LAST_OPENED_PENDING_TOKEN_KEY] !== expectedToken) {
+      return { rolledBack: false };
+    }
+    if (typeof previousUrl === "string" && isWebUrl(previousUrl)) {
+      await chrome.storage.local.set({
+        [LAST_OPENED_PENDING_KEY]: previousUrl,
+        [LAST_OPENED_PENDING_TOKEN_KEY]: typeof previousToken === "string" ? previousToken : ""
+      });
+    } else {
+      await chrome.storage.local.remove([LAST_OPENED_PENDING_KEY, LAST_OPENED_PENDING_TOKEN_KEY]);
+    }
+    return { rolledBack: true };
   });
   lastOpenedPendingQueue = operation.catch(() => undefined);
   return operation;
 }
 
 function saveReading({ url, title, excerpt }) {
+  if (typeof url !== "string" || url.length > 4096 || !isWebUrl(url)) {
+    throw new Error("La dirección debe ser una URL http o https de hasta 4096 caracteres.");
+  }
   return withReadingMutation((readings) => {
     const duplicate = readings.find((item) => item.url === url && item.excerpt === excerpt);
     if (duplicate) {
@@ -511,16 +584,20 @@ function withReadingMutation(mutate) {
     const readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
     const outcome = await mutate(readings);
     if (outcome.changed) await chrome.storage.local.set({ [STORAGE_KEY]: outcome.readings });
-    if (outcome.undoItems?.length > 0) {
+    const undoToken = outcome.undoItems?.length > 0 ? crypto.randomUUID() : null;
+    if (undoToken) {
       await withDeleteUndoMutation(async () => {
         try {
-          await chrome.storage.session.set({ [DELETE_UNDO_KEY]: outcome.undoItems });
+          await chrome.storage.session.set({
+            [DELETE_UNDO_KEY]: outcome.undoItems,
+            [DELETE_UNDO_TOKEN_KEY]: undoToken
+          });
         } catch {
           // La eliminación ya quedó aplicada; se mantiene disponible el deshacer de la vista actual.
         }
       });
     }
-    return outcome.result;
+    return undoToken ? { ...outcome.result, undoToken } : outcome.result;
   });
   mutationQueue = operation.catch(() => undefined);
   return operation;

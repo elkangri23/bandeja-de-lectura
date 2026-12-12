@@ -4,6 +4,21 @@ const BACKUP_FORMAT = "bandeja-de-lectura";
 const BACKUP_VERSION = 1;
 const MAX_IMPORT_BYTES = 12 * 1024 * 1024;
 const MAX_CSV_COLUMNS = 32;
+const BROWSER_ROOT_FOLDER_NAMES = new Set([
+  "bookmarks bar",
+  "bookmarks toolbar",
+  "bookmarks menu",
+  "other bookmarks",
+  "mobile bookmarks",
+  "favorites bar",
+  "other favorites",
+  "barra de marcadores",
+  "barra de favoritos",
+  "menu de marcadores",
+  "otros marcadores",
+  "otros favoritos",
+  "marcadores moviles"
+]);
 
 const elements = {
   themeToggle: document.querySelector("#theme-toggle"),
@@ -21,10 +36,13 @@ const elements = {
   exportMarkdownButton: document.querySelector("#export-markdown"),
   exportCsvButton: document.querySelector("#export-csv"),
   exportTsvButton: document.querySelector("#export-tsv"),
+  exportUrlListButton: document.querySelector("#export-urls"),
+  exportBookmarksButton: document.querySelector("#export-bookmarks"),
   chooseImportButton: document.querySelector("#choose-import"),
   importFile: document.querySelector("#import-file"),
   importDropzone: document.querySelector("#import-dropzone"),
   importPreview: document.querySelector("#import-preview"),
+  importPreviewFile: document.querySelector("#import-preview-file"),
   importPreviewSummary: document.querySelector("#import-preview-summary"),
   importPreviewSamples: document.querySelector("#import-preview-samples"),
   importPreviewItems: document.querySelector("#import-preview-items"),
@@ -38,6 +56,7 @@ elements.extensionVersion.textContent = chrome.runtime.getManifest().version;
 let pendingImport = null;
 let pendingImportCanFit = false;
 let pendingImportSnapshot = null;
+let pendingImportSkippedCount = 0;
 let themeWritePending = false;
 let storageSummaryRequest = 0;
 let importPreviewRefreshRequest = 0;
@@ -48,6 +67,8 @@ elements.themeToggle.addEventListener("click", toggleTheme);
 elements.exportMarkdownButton.addEventListener("click", exportMarkdown);
 elements.exportCsvButton.addEventListener("click", exportCsv);
 elements.exportTsvButton.addEventListener("click", exportTsv);
+elements.exportUrlListButton.addEventListener("click", exportUrlList);
+elements.exportBookmarksButton.addEventListener("click", exportBookmarks);
 elements.chooseImportButton.addEventListener("click", () => elements.importFile.click());
 elements.importFile.addEventListener("change", () => void prepareImport());
 elements.importDropzone.addEventListener("dragenter", handleImportDragEnter);
@@ -171,7 +192,7 @@ function formatBytes(bytes) {
 
 async function exportBackup() {
   setBusy(true);
-  setStatus("");
+  setStatus("Preparando copia JSON…");
 
   try {
     const stored = await chrome.storage.local.get(STORAGE_KEY);
@@ -193,7 +214,7 @@ async function exportBackup() {
 
 async function exportMarkdown() {
   setBusy(true);
-  setStatus("");
+  setStatus("Preparando archivo Markdown…");
 
   try {
     const stored = await chrome.storage.local.get(STORAGE_KEY);
@@ -210,7 +231,7 @@ async function exportMarkdown() {
 
 async function exportCsv() {
   setBusy(true);
-  setStatus("");
+  setStatus("Preparando archivo CSV…");
 
   try {
     const stored = await chrome.storage.local.get(STORAGE_KEY);
@@ -226,7 +247,7 @@ async function exportCsv() {
 
 async function exportTsv() {
   setBusy(true);
-  setStatus("");
+  setStatus("Preparando archivo TSV…");
 
   try {
     const stored = await chrome.storage.local.get(STORAGE_KEY);
@@ -240,16 +261,49 @@ async function exportTsv() {
   }
 }
 
+async function exportUrlList() {
+  setBusy(true);
+  setStatus("Preparando lista de URL…");
+
+  try {
+    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    const readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
+    downloadTextFile(createUrlListBackup(readings), "text/plain;charset=utf-8", `bandeja-de-lectura-${dateForFilename()}.txt`);
+    setStatus(`Lista de URL descargada con ${readings.length} ${readings.length === 1 ? "lectura" : "lecturas"}.`);
+  } catch {
+    setStatus("No se pudo crear la lista de URL.", true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function exportBookmarks() {
+  setBusy(true);
+  setStatus("Preparando marcadores HTML…");
+
+  try {
+    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    const readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
+    downloadTextFile(createBookmarkHtml(readings), "text/html;charset=utf-8", `bandeja-de-lectura-${dateForFilename()}.html`);
+    setStatus(`Marcadores HTML descargados con ${readings.length} ${readings.length === 1 ? "lectura" : "lecturas"}.`);
+  } catch {
+    setStatus("No se pudieron crear los marcadores HTML.", true);
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function prepareImport(droppedFile = null) {
   const file = droppedFile || elements.importFile.files?.[0];
   elements.importFile.value = "";
   if (!file) return;
 
   setBusy(true);
-  setStatus("");
+  setStatus("Leyendo y validando el archivo…");
   pendingImport = null;
   pendingImportCanFit = false;
   pendingImportSnapshot = null;
+  pendingImportSkippedCount = 0;
   elements.importPreview.hidden = true;
 
   try {
@@ -259,16 +313,89 @@ async function prepareImport(droppedFile = null) {
     const isTsv = file.name.toLocaleLowerCase("es").endsWith(".tsv") || file.type === "text/tab-separated-values";
     const isJson = file.name.toLocaleLowerCase("es").endsWith(".json") || file.type === "application/json";
     const isPlainText = file.name.toLocaleLowerCase("es").endsWith(".txt") || file.type === "text/plain";
-    if (!isCsv && !isTsv && !isJson && !isPlainText) {
-      throw new Error("Selecciona una copia JSON, CSV, TSV o texto tabulado.");
+    const isHtml = /\.(html|htm)$/i.test(file.name) || file.type === "text/html";
+    const isUrlShortcut = /\.(url|webloc)$/i.test(file.name);
+    if (!isCsv && !isTsv && !isJson && !isPlainText && !isHtml && !isUrlShortcut) {
+      throw new Error("Selecciona una copia JSON, CSV, TSV, texto, acceso directo web o marcadores HTML.");
     }
     const fileText = await readImportFileText(file);
     const firstLine = fileText.split(/\r\n|\n|\r/, 1)[0] || "";
-    const isTabDelimitedText = isPlainText && detectCsvDelimiter(firstLine) === "\t";
+    const isTabDelimitedText = isPlainText && detectCsvDelimiter(firstLine, true) === "\t";
     if (isCsv || isTsv || isTabDelimitedText) {
       imported = parseCsvBackup(fileText);
+    } else if (isHtml) {
+      const parsed = parseBookmarkHtml(fileText);
+      imported = parsed.readings;
+      pendingImportSkippedCount = parsed.skippedCount;
+    } else if (isUrlShortcut) {
+      imported = [parseUrlShortcut(fileText, file.name)];
+    } else if (isPlainText) {
+      imported = [];
+      let nextTitle = "";
+      let nextTags = [];
+      let nextFavorite = false;
+      let nextRead = false;
+      let lineStart = 0;
+      let lineNumber = 1;
+      while (lineStart <= fileText.length) {
+        const nextLineFeed = fileText.indexOf("\n", lineStart);
+        const nextCarriageReturn = fileText.indexOf("\r", lineStart);
+        const lineEnd = Math.min(
+          nextLineFeed < 0 ? fileText.length : nextLineFeed,
+          nextCarriageReturn < 0 ? fileText.length : nextCarriageReturn
+        );
+        const line = fileText.slice(lineStart, lineEnd).trim();
+        if (line) {
+          const titleComment = line.match(/^#\s*([^:]+)\s*:\s*(.*)$/);
+          if (titleComment && ["titulo", "title"].includes(normalizeCsvValue(titleComment[1]))) {
+            nextTitle = titleComment[2].trim();
+            if (nextTitle.length > 500) {
+              throw new Error(`El título de la línea ${lineNumber} supera los 500 caracteres.`);
+            }
+          } else if (titleComment && ["etiquetas", "tags"].includes(normalizeCsvValue(titleComment[1]))) {
+            nextTags = parseUrlListTags(titleComment[2], lineNumber);
+          } else if (titleComment && ["favorita", "favorite"].includes(normalizeCsvValue(titleComment[1]))) {
+            nextFavorite = parseCsvBoolean(titleComment[2], "Favorita", lineNumber);
+          } else if (titleComment && ["leida", "read"].includes(normalizeCsvValue(titleComment[1]))) {
+            nextRead = parseCsvBoolean(titleComment[2], "Leída", lineNumber);
+          } else if (!line.startsWith("#")) {
+            if (imported.length >= MAX_READINGS) {
+              throw new Error(`El archivo supera el límite de ${MAX_READINGS} lecturas.`);
+            }
+            const markdownLink = line.match(/^(?:[-*+]\s+|\d+[.)]\s+)?\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/i);
+            const angleLink = line.match(/^(?:[-*+]\s+|\d+[.)]\s+)?<(https?:\/\/[^>\s]+)>$/i);
+            const plainLine = line.replace(/^(?:[-*+]\s+|\d+[.)]\s+)/, "");
+            const pastedUrl = markdownLink?.[2] || angleLink?.[1] || plainLine;
+            const inlineTitle = markdownLink?.[1]?.trim() || "";
+            const hasExplicitScheme = /^[a-z][a-z0-9+.-]*:/i.test(pastedUrl);
+            if (hasExplicitScheme && !/^https?:\/\//i.test(pastedUrl)) {
+              throw new Error(`La línea ${lineNumber} usa un protocolo no compatible; se admite http o https.`);
+            }
+            const url = /^https?:\/\//i.test(pastedUrl) ? pastedUrl : `https://${pastedUrl}`;
+            const reading = normalizeReading({
+              url,
+              title: nextTitle || inlineTitle,
+              excerpt: "",
+              tags: nextTags,
+              favorite: nextFavorite,
+              read: nextRead
+            });
+            if (!reading) {
+              throw new Error(`La línea ${lineNumber} no contiene una URL http o https válida; no se ha importado nada.`);
+            }
+            imported.push(reading);
+            nextTitle = "";
+            nextTags = [];
+            nextFavorite = false;
+            nextRead = false;
+          }
+        }
+        if (lineEnd === fileText.length) break;
+        lineStart = lineEnd + (fileText[lineEnd] === "\r" && fileText[lineEnd + 1] === "\n" ? 2 : 1);
+        lineNumber += 1;
+      }
+      if (imported.length === 0) throw new Error("El archivo no contiene direcciones web.");
     } else {
-      if (!isJson) throw new Error("El archivo de texto debe estar separado por tabuladores.");
       const backup = JSON.parse(fileText);
       if (backup?.format !== BACKUP_FORMAT || backup?.version !== BACKUP_VERSION || !Array.isArray(backup.readings)) {
         throw new Error("El archivo no es una copia JSON compatible de Bandeja de lectura.");
@@ -283,6 +410,7 @@ async function prepareImport(droppedFile = null) {
 
     const stored = await chrome.storage.local.get(STORAGE_KEY);
     const current = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
+    elements.importPreviewFile.textContent = `Archivo: ${file.name} · ${formatBytes(file.size)}`;
     pendingImport = imported;
     renderImportPreview(imported, current);
     elements.importPreview.hidden = false;
@@ -293,6 +421,17 @@ async function prepareImport(droppedFile = null) {
   } finally {
     setBusy(false);
   }
+}
+
+function parseUrlListTags(value, lineNumber) {
+  const tags = value.split(",").map((tag) => tag.trim()).filter(Boolean);
+  if (tags.length > MAX_TAGS_PER_READING) {
+    throw new Error(`La línea ${lineNumber} supera el límite de ${MAX_TAGS_PER_READING} etiquetas.`);
+  }
+  if (tags.some((tag) => tag.length > MAX_TAG_LENGTH)) {
+    throw new Error(`Una etiqueta de la línea ${lineNumber} supera los ${MAX_TAG_LENGTH} caracteres.`);
+  }
+  return tags;
 }
 
 async function readImportFileText(file) {
@@ -334,6 +473,9 @@ function renderImportPreview(imported, current) {
     `${imported.length} ${imported.length === 1 ? "lectura en la copia" : "lecturas en la copia"}.`,
     `${newCount} nuevas y ${duplicateCount} ${duplicateCount === 1 ? "duplicada" : "duplicadas"}.`,
     `${favoriteCount} favoritas y ${readCount} marcadas como leídas.`,
+    ...(pendingImportSkippedCount > 0
+      ? [`Se omitieron ${pendingImportSkippedCount} ${pendingImportSkippedCount === 1 ? "enlace no web o inválido" : "enlaces no web o inválidos"}.`]
+      : []),
     `Tras la fusión ocuparía ${formatBytes(projectedBytes)} de ${formatBytes(MAX_STORAGE_BYTES)}.`,
     !countCanFit
       ? `No se puede importar porque se superaría el límite de ${MAX_READINGS} lecturas.`
@@ -371,6 +513,10 @@ async function refreshPendingImportPreview() {
     }
     setStatus("La bandeja cambió. El resumen se actualizó; revísalo antes de importar.");
   } catch {
+    if (
+      requestId !== importPreviewRefreshRequest || pendingImport !== importBeingReviewed ||
+      elements.importPreview.hidden || elements.importDropzone.dataset.busy === "true"
+    ) return;
     setStatus("No se pudo actualizar el resumen de importación.", true);
   }
 }
@@ -463,6 +609,7 @@ async function confirmImport() {
     pendingImport = null;
     pendingImportCanFit = false;
     pendingImportSnapshot = null;
+    pendingImportSkippedCount = 0;
     elements.importPreview.hidden = true;
     previewClosed = true;
     setStatus(result.addedCount === 0
@@ -481,6 +628,7 @@ function cancelImport() {
   pendingImport = null;
   pendingImportCanFit = false;
   pendingImportSnapshot = null;
+  pendingImportSkippedCount = 0;
   elements.importPreview.hidden = true;
   setStatus("Importación cancelada.");
   updateBusyState(false);
@@ -552,7 +700,6 @@ function parseCsvBackup(text) {
   const tagIndexes = Array.from({ length: MAX_TAGS_PER_READING }, (_value, index) => indexes.get(`etiqueta ${index + 1}`))
     .filter((index) => index !== undefined);
   if (!indexes.has("url")) throw new Error("El CSV debe incluir una columna URL.");
-  if (!indexes.has("titulo")) throw new Error("El CSV debe incluir una columna Título.");
 
   const readings = rows.filter((row) => row.some((value) => value.trim() !== ""));
   if (readings.length > MAX_READINGS) throw new Error(`El CSV supera el límite de ${MAX_READINGS} lecturas.`);
@@ -566,7 +713,7 @@ function parseCsvBackup(text) {
       return index === undefined ? "" : restoreCsvCell(row[index] || "");
     };
     const dateText = value("fecha de guardado");
-    const createdAt = dateText ? Date.parse(dateText) : undefined;
+    const createdAt = dateText ? parseCsvTimestamp(dateText) : undefined;
     if (dateText && !Number.isFinite(createdAt)) {
       throw new Error(`La fecha de guardado de la fila ${rowIndex + 2} no es válida.`);
     }
@@ -585,7 +732,93 @@ function parseCsvBackup(text) {
   });
 }
 
-function detectCsvDelimiter(line) {
+function parseBookmarkHtml(text) {
+  const documentFromFile = new DOMParser().parseFromString(text, "text/html");
+  const anchors = [...documentFromFile.querySelectorAll("a[href]")];
+  if (anchors.length === 0) throw new Error("El archivo HTML no contiene marcadores con direcciones.");
+  if (anchors.length > MAX_READINGS) throw new Error(`El archivo HTML supera el límite de ${MAX_READINGS} marcadores.`);
+
+  const readings = [];
+  let skippedCount = 0;
+  for (const anchor of anchors) {
+    const url = anchor.getAttribute("href")?.trim() || "";
+    if (!isWebUrl(url)) {
+      skippedCount += 1;
+      continue;
+    }
+    const createdAt = parseBookmarkTimestamp(anchor);
+    const reading = normalizeReading({
+      url,
+      title: anchor.textContent.trim(),
+      excerpt: anchor.getAttribute("excerpt") || "",
+      note: anchor.getAttribute("note") || "",
+      createdAt,
+      tags: bookmarkFolderTags(anchor),
+      favorite: parseBookmarkFlag(anchor.getAttribute("favorite")),
+      read: parseBookmarkFlag(anchor.getAttribute("read"))
+    });
+    if (!reading) {
+      skippedCount += 1;
+      continue;
+    }
+    readings.push(reading);
+  }
+  if (readings.length === 0) throw new Error("El archivo no contiene marcadores web válidos.");
+  return { readings, skippedCount };
+}
+
+function parseUrlShortcut(text, filename) {
+  let url = "";
+  if (/\.webloc$/i.test(filename)) {
+    const xml = new DOMParser().parseFromString(text, "application/xml");
+    if (xml.getElementsByTagName("parsererror").length > 0) {
+      throw new Error("El archivo .webloc no contiene XML válido.");
+    }
+    const urlKey = [...xml.querySelectorAll("key")]
+      .find((key) => key.textContent.trim().toLocaleLowerCase("es") === "url");
+    const value = urlKey?.nextElementSibling;
+    if (value?.tagName.toLocaleLowerCase("es") === "string") url = value.textContent.trim();
+  } else {
+    url = text.match(/^\s*URL\s*=\s*(.*?)\s*$/im)?.[1]?.trim() || "";
+  }
+  const reading = normalizeReading({ url, title: "", excerpt: "" });
+  if (!reading) throw new Error("El acceso directo no contiene una URL http o https válida.");
+  return reading;
+}
+
+function bookmarkFolderTags(anchor) {
+  const folders = [];
+  for (let ancestor = anchor.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    if (ancestor.tagName !== "DL") continue;
+    const owner = ancestor.parentElement;
+    const heading = owner?.querySelector(":scope > h3");
+    const folder = heading?.textContent.trim();
+    const isBrowserRootFolder = heading?.getAttribute("personal_toolbar_folder")?.toLocaleLowerCase("es") === "true" ||
+      BROWSER_ROOT_FOLDER_NAMES.has(normalizeCsvValue(folder || ""));
+    if (folder && !isBrowserRootFolder && folder.length <= MAX_TAG_LENGTH) folders.unshift(folder);
+  }
+  const explicitTags = (anchor.getAttribute("tags") || "").split(",").map((tag) => tag.trim());
+  return [...folders, ...explicitTags]
+    .filter((tag) => tag && tag.length <= MAX_TAG_LENGTH)
+    .slice(-MAX_TAGS_PER_READING);
+}
+
+function parseBookmarkFlag(value) {
+  return ["1", "true", "yes", "si"].includes((value || "").trim().toLocaleLowerCase("es"));
+}
+
+function parseBookmarkTimestamp(anchor) {
+  for (const attribute of ["add_date", "time_added", "timestamp"]) {
+    const text = anchor.getAttribute(attribute) || "";
+    if (!/^\d+(?:\.\d+)?$/.test(text)) continue;
+    const value = Number(text);
+    if (value >= 1_000_000_000_000 && value <= 8.64e15) return value;
+    if (value >= 0 && value <= 8.64e12) return value * 1000;
+  }
+  return undefined;
+}
+
+function detectCsvDelimiter(line, preferTabs = false) {
   let commas = 0;
   let semicolons = 0;
   let tabs = 0;
@@ -603,6 +836,7 @@ function detectCsvDelimiter(line) {
       tabs += 1;
     }
   }
+  if (preferTabs && tabs > 0) return "\t";
   if (tabs > commas && tabs > semicolons) return "\t";
   return semicolons > commas ? ";" : ",";
 }
@@ -679,7 +913,70 @@ function parseCsvRows(text, delimiter) {
 }
 
 function normalizeCsvHeader(value) {
-  return value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
+  const normalized = normalizeCsvValue(value);
+  const aliases = {
+    link: "url",
+    uri: "url",
+    address: "url",
+    website: "url",
+    title: "titulo",
+    name: "titulo",
+    excerpt: "fragmento",
+    selection: "fragmento",
+    note: "nota",
+    notes: "nota",
+    tag: "etiquetas",
+    tags: "etiquetas",
+    labels: "etiquetas",
+    favorite: "favorita",
+    favourite: "favorita",
+    "is favorite": "favorita",
+    "is favourite": "favorita",
+    read: "leida",
+    "is read": "leida",
+    status: "leida",
+    "saved at": "fecha de guardado",
+    "saved date": "fecha de guardado",
+    "date added": "fecha de guardado",
+    "created at": "fecha de guardado",
+    "time added": "fecha de guardado",
+    timestamp: "fecha de guardado",
+    date: "fecha de guardado"
+  };
+  return aliases[normalized] || normalized;
+}
+
+function normalizeCsvValue(value) {
+  return value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("es").replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+}
+
+function parseCsvTimestamp(value) {
+  const text = value.trim();
+  if (/^\d+(?:\.\d+)?$/.test(text)) {
+    const numeric = Number(text);
+    if (numeric >= 1_000_000_000 && numeric < 1_000_000_000_000) return numeric * 1000;
+    if (numeric >= 1_000_000_000_000 && numeric <= 8.64e15) return numeric;
+    if (numeric > 0 && numeric <= 2_958_465) return Date.UTC(1899, 11, 30) + numeric * 86_400_000;
+  }
+  const spanishDate = text.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/);
+  if (spanishDate) {
+    const [, dayText, monthText, yearText, hourText = "0", minuteText = "0", secondText = "0", millisecondText = "0"] = spanishDate;
+    const day = Number(dayText);
+    const month = Number(monthText);
+    const year = Number(yearText);
+    const hour = Number(hourText);
+    const minute = Number(minuteText);
+    const second = Number(secondText);
+    const millisecond = Number(millisecondText.padEnd(3, "0"));
+    const date = new Date(year, month - 1, day, hour, minute, second, millisecond);
+    if (
+      date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day &&
+      hour <= 23 && minute <= 59 && second <= 59
+    ) return date.getTime();
+    return NaN;
+  }
+  return Date.parse(text);
 }
 
 function restoreCsvCell(value) {
@@ -687,9 +984,9 @@ function restoreCsvCell(value) {
 }
 
 function parseCsvBoolean(value, column, rowNumber) {
-  const normalized = normalizeCsvHeader(value.trim());
-  if (!normalized || ["no", "false", "0"].includes(normalized)) return false;
-  if (["si", "true", "1"].includes(normalized)) return true;
+  const normalized = normalizeCsvValue(value);
+  if (!normalized || ["no", "n", "false", "falso", "0", "unread", "pending", "to read", "read later"].includes(normalized)) return false;
+  if (["si", "yes", "y", "true", "verdadero", "1", "read", "archived", "completed", "done"].includes(normalized)) return true;
   throw new Error(`El valor de ${column} en la fila ${rowNumber} debe ser Sí o No.`);
 }
 
@@ -715,6 +1012,8 @@ function updateBusyState(isBusy) {
   elements.exportMarkdownButton.disabled = isBusy;
   elements.exportCsvButton.disabled = isBusy;
   elements.exportTsvButton.disabled = isBusy;
+  elements.exportUrlListButton.disabled = isBusy;
+  elements.exportBookmarksButton.disabled = isBusy;
   elements.chooseImportButton.disabled = isBusy;
   elements.confirmImportButton.disabled = isBusy || !pendingImport || !pendingImportCanFit || pendingImport.length === 0;
   elements.cancelImportButton.disabled = isBusy;

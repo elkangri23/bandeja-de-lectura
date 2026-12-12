@@ -18,13 +18,29 @@
         <div class="topbar-actions">
           <button class="theme-button" id="theme-toggle" type="button" aria-label="Activar tema oscuro" title="Activar tema oscuro" aria-pressed="false">◐</button>
           <button class="settings-button" id="open-settings" type="button" aria-label="Abrir ajustes" title="Ajustes">⚙</button>
+          <button class="print-button" id="print-readings" type="button">Imprimir</button>
           <span class="count" id="reading-count" aria-label="Lecturas pendientes">0</span>
         </div>
       </header>
 
       <p class="status" id="status" role="status" aria-live="polite"></p>
+      <form class="add-url-form" id="add-url-form">
+        <label class="visually-hidden" for="add-url">Dirección web que quieres guardar</label>
+        <input id="add-url" type="text" inputmode="url" maxlength="4096" placeholder="Pega una URL o un dominio…" autocomplete="url" aria-keyshortcuts="A" title="Atajo: A" required>
+        <label class="visually-hidden" for="add-url-title">Título opcional</label>
+        <input id="add-url-title" type="text" maxlength="500" placeholder="Título (opcional)" autocomplete="off">
+        <button type="submit">Añadir URL</button>
+      </form>
+      <details class="url-list-entry">
+        <summary>Añadir varias URL a la vez</summary>
+        <form id="url-list-form">
+          <label class="visually-hidden" for="url-list-input">Lista de URL; admite comentarios #, títulos # Título: y enlaces Markdown</label>
+          <textarea id="url-list-input" rows="5" maxlength="12000000" placeholder="# Título: Artículo interesante&#10;- https://ejemplo.com/articulo&#10;[Otro artículo](https://otro-ejemplo.com)&#10;&lt;https://ejemplo.org&gt;"></textarea>
+          <button type="submit">Añadir lista</button>
+        </form>
+      </details>
       <label class="search-box">
-        <span class="visually-hidden">Buscar en la bandeja (atajos: / o Ctrl+F/⌘F; Enter abre el primer resultado visible)</span>
+        <span class="visually-hidden">Buscar en la bandeja (atajos: / o Ctrl+F/⌘F; A enfoca el campo para añadir una URL; Enter abre el primer resultado visible; ? muestra los atajos)</span>
         <span class="search-icon" aria-hidden="true">⌕</span>
         <input id="search" type="search" placeholder="Buscar por título, dirección, fragmento o nota…" autocomplete="off">
         <kbd class="search-shortcut" aria-hidden="true">/</kbd>
@@ -78,6 +94,8 @@
             <option value="markdown">Markdown</option>
             <option value="csv">CSV</option>
             <option value="tsv">TSV</option>
+            <option value="urls">Lista de URL (.txt)</option>
+            <option value="html">Marcadores HTML</option>
           </select>
         </label>
         <button class="bulk-export-button" id="export-visible" type="button" aria-describedby="bulk-scope-note" hidden>Exportar filtradas</button>
@@ -99,15 +117,17 @@
       <section class="reading-list" id="reading-list" aria-label="Lecturas guardadas"></section>
       <button class="show-more-button" id="show-more-readings" type="button" hidden>Mostrar más lecturas</button>
       <details class="shortcut-help">
-        <summary>Atajos de teclado</summary>
+        <summary>Atajos de teclado (?)</summary>
         <ul>
           <li><span>Buscar</span><span><kbd>/</kbd> o <kbd>Ctrl+F</kbd>/<kbd>⌘F</kbd></span></li>
+          <li><span>Añadir URL</span><kbd>A</kbd></li>
           <li><span>Abrir primer resultado visible</span><kbd>Enter</kbd></li>
+          <li><span>Guardar página desde cualquier pestaña</span><kbd>Ctrl+Mayús+Y</kbd>/<kbd>⌘Mayús+Y</kbd></li>
           <li><span>Siguiente pendiente</span><kbd>N</kbd></li>
           <li><span>Pendiente anterior</span><kbd>Mayús+N</kbd></li>
           <li><span>Guardar edición</span><kbd>Ctrl+Enter</kbd>/<kbd>⌘Enter</kbd></li>
           <li><span>Deshacer eliminación</span><kbd>Ctrl+Z</kbd>/<kbd>⌘Z</kbd></li>
-          <li><span>Cancelar o contraer</span><kbd>Esc</kbd></li>
+          <li><span>Cancelar, vaciar URL, contraer o cerrar ayuda</span><kbd>Esc</kbd></li>
         </ul>
       </details>
       <footer>Se guarda en este navegador · <a href="options.html">Ajustes y copias de seguridad</a></footer>

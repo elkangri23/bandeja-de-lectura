@@ -58,6 +58,7 @@ h2 { margin: 0; color: #304337; font-size: 20px; letter-spacing: -.02em; }
 .import-preview[hidden] { display: none; }
 .import-preview h3 { margin: 0; color: #304337; font-size: 14px; }
 .import-preview p { margin: 7px 0 0; color: #68736a; font-size: 12px; line-height: 1.6; }
+.import-preview .import-preview-file { overflow-wrap: anywhere; color: #56665a; font-size: 11px; }
 .import-preview-samples { margin-top: 12px; }
 .import-preview-samples[hidden] { display: none; }
 .import-preview-samples h4 { margin: 0; color: #56665a; font-size: 11px; }

@@ -19,6 +19,29 @@ body.inbox-page {
 
 .inbox-page h1 { font-size: 32px; }
 .inbox-intro { margin: 8px 0 0; color: #6e786f; font-size: 13px; }
+.inbox-page .print-reading-state { display: none; }
+.inbox-page .print-button { min-height: 34px; padding: 0 11px; border: 1px solid #dce5db; border-radius: 9px; color: #526e59; background: #fff; cursor: pointer; font-size: 11px; font-weight: 650; }
+.inbox-page .print-button:hover { background: #edf3ec; }
+.inbox-page .print-button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.inbox-page .print-button[hidden] { display: none; }
+.inbox-page .add-url-form { display: flex; gap: 8px; max-width: 600px; margin: 0 0 14px; }
+.inbox-page .add-url-form input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid #dfe5dc; border-radius: 9px; color: #29372d; background: #fff; font: inherit; font-size: 12px; }
+.inbox-page .add-url-form #add-url { flex: 2; }
+.inbox-page .add-url-form input:focus { outline: 2px solid #d6e4d7; border-color: #70917a; }
+.inbox-page .add-url-form button { min-height: 40px; padding: 0 14px; border: 1px solid #355c45; border-radius: 9px; color: #fff; background: #355c45; cursor: pointer; font-size: 12px; font-weight: 650; }
+.inbox-page .add-url-form button:hover { background: #294c37; }
+.inbox-page .add-url-form button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.inbox-page .add-url-form button:disabled { cursor: wait; opacity: .65; }
+.inbox-page .url-list-entry { max-width: 600px; margin: -4px 0 14px; color: #788279; font-size: 11px; }
+.inbox-page .url-list-entry summary { width: fit-content; cursor: pointer; }
+.inbox-page .url-list-entry summary:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.inbox-page .url-list-entry form { display: grid; gap: 8px; margin-top: 9px; }
+.inbox-page .url-list-entry textarea { width: 100%; min-height: 100px; padding: 10px 12px; border: 1px solid #dfe5dc; border-radius: 9px; color: #29372d; background: #fff; font: inherit; font-size: 12px; line-height: 1.5; resize: vertical; }
+.inbox-page .url-list-entry textarea:focus { outline: 2px solid #d6e4d7; border-color: #70917a; }
+.inbox-page .url-list-entry button { justify-self: end; min-height: 36px; padding: 0 14px; border: 1px solid #355c45; border-radius: 9px; color: #fff; background: #355c45; cursor: pointer; font-size: 11px; font-weight: 650; }
+.inbox-page .url-list-entry button:hover { background: #294c37; }
+.inbox-page .url-list-entry button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.inbox-page .url-list-entry button:disabled { cursor: wait; opacity: .65; }
 .inbox-page .search-box { max-width: 600px; height: 46px; }
 .inbox-page .search-box input { font-size: 13px; }
 .inbox-page .list-toolbar { margin-top: 15px; }
@@ -101,6 +124,9 @@ body.inbox-page {
 @media (max-width: 560px) {
   .inbox-page .app { padding: 26px 18px; }
   .inbox-page h1 { font-size: 27px; }
+  .inbox-page .add-url-form { flex-wrap: wrap; }
+  .inbox-page .add-url-form #add-url { flex: 1 1 100%; }
+  .inbox-page .add-url-form #add-url-title { flex: 1 1 140px; }
 }
 
 @media (max-width: 380px) {
@@ -144,6 +170,49 @@ body.inbox-page.is-dark .bulk-delete-button:hover,
 body.inbox-page.is-dark .bulk-tag-form button.remove-visible-tag:hover:not(:disabled) { background: #4a3330; }
 body.inbox-page.is-dark .bulk-tag-form input { border-color: #39443b; color: #dbe4dc; background: #232b25; }
 body.inbox-page.is-dark .bulk-tag-form input:focus { outline-color: #2c3b2e; }
+body.inbox-page.is-dark .add-url-form input { border-color: #39443b; color: #dbe4dc; background: #232b25; }
+body.inbox-page.is-dark .add-url-form input:focus { outline-color: #2c3b2e; }
+body.inbox-page.is-dark .add-url-form button { border-color: #52775b; background: #355c45; }
+body.inbox-page.is-dark .url-list-entry { color: #aeb9af; }
+body.inbox-page.is-dark .url-list-entry textarea { border-color: #39443b; color: #dbe4dc; background: #232b25; }
+body.inbox-page.is-dark .url-list-entry textarea:focus { outline-color: #2c3b2e; }
+body.inbox-page.is-dark .url-list-entry button { border-color: #52775b; background: #355c45; }
 body.inbox-page.is-dark .inbox-intro { color: #aeb9af; }
 body.inbox-page.is-dark .bulk-scope-note { color: #9da99e; }
 body.inbox-page.is-dark footer a { color: #b8d2ba; }
+
+@media print {
+  @page { margin: 14mm; }
+  body.inbox-page { min-height: 0; color: #171d19; background: #fff; }
+  body.inbox-page .app { width: auto; margin: 0; padding: 0; }
+  body.inbox-page .topbar { margin-bottom: 12px; }
+  body.inbox-page .topbar-actions,
+  body.inbox-page .status,
+  body.inbox-page .add-url-form,
+  body.inbox-page .url-list-entry,
+  body.inbox-page .search-box,
+  body.inbox-page .list-toolbar,
+  body.inbox-page .tag-filters,
+  body.inbox-page .bulk-scope-note,
+  body.inbox-page .bulk-actions,
+  body.inbox-page .show-more-button,
+  body.inbox-page footer,
+  body.inbox-page .shortcut-help,
+  body.inbox-page .card-actions,
+  body.inbox-page .expand-text-button { display: none !important; }
+  body.inbox-page .results-summary { color: #333; font-size: 10pt; }
+  body.inbox-page .reading-list { display: grid; max-height: none; overflow: visible; }
+  body.inbox-page .reading-card { break-inside: avoid; border: 1px solid #bbb; border-radius: 0; color: #171d19; background: #fff; opacity: 1; box-shadow: none; }
+  body.inbox-page .card-meta,
+  body.inbox-page .reading-url-match,
+  body.inbox-page .excerpt,
+  body.inbox-page .note-preview { color: #333; }
+  body.inbox-page .print-reading-state { display: block; margin: 3px 0 0; color: #444; font-size: 9pt; }
+  body.inbox-page .domain-filter { color: #333; }
+  body.inbox-page .reading-title { color: #111; }
+  body.inbox-page .reading-title::after { display: block; margin-top: 2px; color: #444; content: attr(href); font-size: 9pt; font-weight: 400; overflow-wrap: anywhere; }
+  body.inbox-page .excerpt,
+  body.inbox-page .note-preview { display: block; max-height: none; overflow: visible; -webkit-line-clamp: unset; }
+  body.inbox-page .reading-tags { display: flex; }
+  body.inbox-page .tag-chip { border-color: #aaa; color: #222; background: #fff; }
+}
