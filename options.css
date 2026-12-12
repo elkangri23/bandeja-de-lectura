@@ -64,9 +64,9 @@ h2 { margin: 0; color: #304337; font-size: 20px; letter-spacing: -.02em; }
 .import-preview-files summary { width: fit-content; cursor: pointer; }
 .import-preview-files summary:focus-visible { outline: 2px solid #6f9478; outline-offset: 3px; }
 .import-preview-files ul { display: grid; gap: 5px; max-height: 180px; padding: 0 4px 0 18px; margin: 8px 0 0; overflow: auto; }
-.import-preview-files li { display: flex; justify-content: space-between; gap: 12px; }
+.import-preview-files li { display: grid; gap: 2px; }
 .import-preview-files li span:first-child { overflow-wrap: anywhere; }
-.import-preview-files li span:last-child { flex: 0 0 auto; color: #68736a; font-variant-numeric: tabular-nums; }
+.import-preview-files li span:last-child { color: #68736a; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .import-preview-samples { margin-top: 12px; }
 .import-preview-samples[hidden] { display: none; }
 .import-preview-samples h4 { margin: 0; color: #56665a; font-size: 11px; }

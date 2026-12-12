@@ -10,9 +10,9 @@ const MAX_OPEN_TABS = 10;
 const PAGE_SIZE = 50;
 const TAG_SEPARATOR_LENGTH = 2;
 const MAX_TAG_INPUT_LENGTH = MAX_TAGS_PER_READING * MAX_TAG_LENGTH + (MAX_TAGS_PER_READING - 1) * TAG_SEPARATOR_LENGTH;
-const SORT_OPTIONS = ["newest", "oldest", "title", "favorites", "site"];
+const SORT_OPTIONS = ["newest", "oldest", "title", "favorites", "site", "pending"];
 const FILTER_LABELS = { all: "Todas", pending: "Pendientes", read: "Leídas", favorite: "Favoritas" };
-const DATE_FILTERS = ["all", "today", "yesterday", "week", "month", "middle", "quarter", "older", "older90", "custom"];
+const DATE_FILTERS = ["all", "future", "today", "yesterday", "week", "month", "middle", "quarter", "older", "older90", "custom"];
 const readingSearchIndex = new WeakMap();
 
 const elements = {
@@ -21,10 +21,14 @@ const elements = {
   addUrlForm: document.querySelector("#add-url-form"),
   addUrlInput: document.querySelector("#add-url"),
   addUrlTitle: document.querySelector("#add-url-title"),
+  addUrlTags: document.querySelector("#add-url-tags"),
+  addUrlFavorite: document.querySelector("#add-url-favorite"),
   urlListForm: document.querySelector("#url-list-form"),
   urlListInput: document.querySelector("#url-list-input"),
   urlListPreview: document.querySelector("#url-list-preview"),
   saveButton: document.querySelector("#save-page"),
+  savePageTags: document.querySelector("#save-page-tags"),
+  savePageFavorite: document.querySelector("#save-page-favorite"),
   settingsButton: document.querySelector("#open-settings"),
   inboxButton: document.querySelector("#open-inbox"),
   search: document.querySelector("#search"),
@@ -83,6 +87,7 @@ const openingReadingUrls = new Set();
 let activeFilter = "all";
 let activeTag = "";
 let activeUntagged = false;
+let tagFilterQuery = "";
 let activeDomain = "";
 let activeSort = "newest";
 let activeDateFilter = "all";
@@ -120,12 +125,15 @@ elements.filters.addEventListener("click", handleFilterChange);
 elements.clearFiltersButton?.addEventListener("click", clearFilters);
 elements.sort.addEventListener("change", saveSortPreference);
 elements.dateFilter?.addEventListener("change", handleDateFilterChange);
+elements.dateFrom?.addEventListener("input", syncDateRangeConstraints);
+elements.dateTo?.addEventListener("input", syncDateRangeConstraints);
 elements.customDateForm?.addEventListener("submit", applyCustomDateFilter);
 elements.densityToggle?.addEventListener("click", toggleCompactMode);
 elements.themeToggle?.addEventListener("click", toggleDarkMode);
 elements.printButton?.addEventListener("click", () => window.print());
 elements.siteFilter?.addEventListener("click", handleSiteFilter);
 elements.tagFilters.addEventListener("click", handleTagFilter);
+elements.tagFilters.addEventListener("input", handleTagFilterSearch);
 elements.markVisibleReadButton?.addEventListener("click", markVisibleAsRead);
 elements.markVisiblePendingButton?.addEventListener("click", markVisibleAsPending);
 elements.deleteVisibleReadButton?.addEventListener("click", deleteVisibleReadings);
@@ -369,6 +377,7 @@ function setActiveDateRange(from, to) {
   }
   if (elements.dateFrom) elements.dateFrom.value = activeDateFrom;
   if (elements.dateTo) elements.dateTo.value = activeDateTo;
+  syncDateRangeConstraints();
   if (elements.customDateDetails) {
     elements.customDateDetails.open = Boolean(activeDateFrom || activeDateTo);
     const summary = elements.customDateDetails.querySelector("summary");
@@ -382,6 +391,14 @@ function setActiveDateRange(from, to) {
   }
 }
 
+function syncDateRangeConstraints() {
+  if (!elements.dateFrom || !elements.dateTo) return;
+  const from = isValidDateInput(elements.dateFrom.value) ? elements.dateFrom.value : "";
+  const to = isValidDateInput(elements.dateTo.value) ? elements.dateTo.value : "";
+  elements.dateFrom.max = to;
+  elements.dateTo.min = from;
+}
+
 function validTimestamp(value) {
   const timestamp = Number(value);
   return Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15 ? timestamp : null;
@@ -389,7 +406,7 @@ function validTimestamp(value) {
 
 function matchesDateFilter(item, now) {
   const createdAt = validTimestamp(item.createdAt);
-  if (createdAt === null || createdAt > now) return false;
+  if (createdAt === null) return false;
   if (activeDateFrom || activeDateTo) {
     if (activeDateFrom && createdAt < new Date(`${activeDateFrom}T00:00:00`).getTime()) return false;
     if (activeDateTo) {
@@ -400,33 +417,14 @@ function matchesDateFilter(item, now) {
     return true;
   }
   if (activeDateFilter === "all" || activeDateFilter === "custom") return true;
-  if (activeDateFilter === "today") {
-    const savedDate = new Date(createdAt);
-    const currentDate = new Date(now);
-    return savedDate.getFullYear() === currentDate.getFullYear() &&
-      savedDate.getMonth() === currentDate.getMonth() &&
-      savedDate.getDate() === currentDate.getDate();
-  }
-  if (activeDateFilter === "yesterday") {
-    const savedDate = new Date(createdAt);
-    const yesterday = new Date(now);
-    yesterday.setDate(yesterday.getDate() - 1);
-    return savedDate.getFullYear() === yesterday.getFullYear() &&
-      savedDate.getMonth() === yesterday.getMonth() &&
-      savedDate.getDate() === yesterday.getDate();
-  }
-  const age = now - createdAt;
-  if (activeDateFilter === "week") return age <= 7 * 24 * 60 * 60 * 1000;
-  if (activeDateFilter === "month") return age <= 30 * 24 * 60 * 60 * 1000;
-  if (activeDateFilter === "middle") return age > 30 * 24 * 60 * 60 * 1000 && age <= 90 * 24 * 60 * 60 * 1000;
-  if (activeDateFilter === "quarter") return age <= 90 * 24 * 60 * 60 * 1000;
-  if (activeDateFilter === "older90") return age > 90 * 24 * 60 * 60 * 1000;
-  return age > 30 * 24 * 60 * 60 * 1000;
+  return matchesRelativeDateFilter(item, now, activeDateFilter);
 }
 
 function matchesRelativeDateFilter(item, now, filter) {
   const createdAt = validTimestamp(item.createdAt);
-  if (createdAt === null || createdAt > now) return false;
+  if (createdAt === null) return false;
+  if (filter === "future") return createdAt > now;
+  if (createdAt > now) return false;
   const savedDate = new Date(createdAt);
   const currentDate = new Date(now);
   if (filter === "today") {
@@ -439,6 +437,7 @@ function matchesRelativeDateFilter(item, now, filter) {
       savedDate.getMonth() === currentDate.getMonth() && savedDate.getDate() === currentDate.getDate();
   }
   const age = now - createdAt;
+  if (typeof filter === "number") return age <= filter * 24 * 60 * 60 * 1000;
   if (filter === "week") return age <= 7 * 24 * 60 * 60 * 1000;
   if (filter === "month") return age <= 30 * 24 * 60 * 60 * 1000;
   if (filter === "middle") return age > 30 * 24 * 60 * 60 * 1000 && age <= 90 * 24 * 60 * 60 * 1000;
@@ -522,6 +521,12 @@ async function clearPersistedDeleteUndoIfMatches(items, token) {
 }
 
 async function saveCurrentPage() {
+  const tags = parseTags(elements.savePageTags?.value || "");
+  if (tags === null) {
+    setStatus(`Usa hasta ${MAX_TAGS_PER_READING} etiquetas de ${MAX_TAG_LENGTH} caracteres como máximo.`, true);
+    elements.savePageTags?.focus();
+    return;
+  }
   elements.saveButton.disabled = true;
   elements.saveButton.setAttribute("aria-busy", "true");
   setStatus("Guardando página…");
@@ -530,12 +535,22 @@ async function saveCurrentPage() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id) throw new Error("No se encontró la pestaña activa.");
 
-    const result = await chrome.runtime.sendMessage({ type: "save-current-page", tabId: tab.id });
+    const result = await chrome.runtime.sendMessage({
+      type: "save-current-page",
+      tabId: tab.id,
+      tags,
+      favorite: elements.savePageFavorite.checked
+    });
     if (!result?.ok) throw new Error(result?.error || "No se pudo guardar esta página.");
 
+    elements.savePageTags.value = "";
+    elements.savePageFavorite.checked = false;
+    const details = savedReadingDetails(result);
     setStatus(result.reopened
-      ? "Lectura devuelta a pendientes."
-      : result.duplicate ? "Esta lectura ya está en la bandeja." : "Página guardada.");
+      ? `Lectura devuelta a pendientes${details ? ` y actualizada: ${details}` : ""}.`
+      : result.duplicate
+        ? details ? `Lectura existente actualizada: ${details}.` : "Esta lectura ya está en la bandeja."
+        : `Página guardada${details ? `; ${details}` : ""}.`);
   } catch (error) {
     setStatus(error.message || "No se pudo guardar esta página.", true);
   } finally {
@@ -549,6 +564,12 @@ async function saveEnteredUrl(event) {
   const submitButton = elements.addUrlForm.querySelector("button[type='submit']");
   const activeElement = document.activeElement;
   const focusedField = elements.addUrlForm.contains(activeElement) ? activeElement : null;
+  const tags = parseTags(elements.addUrlTags.value);
+  if (tags === null) {
+    setStatus(`Usa hasta ${MAX_TAGS_PER_READING} etiquetas de ${MAX_TAG_LENGTH} caracteres como máximo.`, true);
+    elements.addUrlTags.focus();
+    return;
+  }
   submitButton.disabled = true;
   setStatus("Guardando enlace…");
 
@@ -556,16 +577,23 @@ async function saveEnteredUrl(event) {
     const result = await chrome.runtime.sendMessage({
       type: "save-url",
       url: elements.addUrlInput.value.trim(),
-      title: elements.addUrlTitle.value.trim()
+      title: elements.addUrlTitle.value.trim(),
+      tags,
+      favorite: elements.addUrlFavorite.checked
     });
     if (!result?.ok) throw new Error(result?.error || "No se pudo guardar el enlace.");
     const savedTitle = String(result.reading?.title || result.reading?.url || "Enlace");
     const statusTitle = savedTitle.length > 100 ? `${savedTitle.slice(0, 99)}…` : savedTitle;
     elements.addUrlInput.value = "";
     elements.addUrlTitle.value = "";
+    elements.addUrlTags.value = "";
+    elements.addUrlFavorite.checked = false;
+    const details = savedReadingDetails(result);
     setStatus(result.reopened
-      ? `«${statusTitle}» devuelta a pendientes.`
-      : result.duplicate ? `«${statusTitle}» ya estaba en la bandeja.` : `Enlace guardado: «${statusTitle}».`);
+      ? `«${statusTitle}» devuelta a pendientes${details ? ` y actualizada: ${details}` : ""}.`
+      : result.duplicate
+        ? details ? `«${statusTitle}» actualizada: ${details}.` : `«${statusTitle}» ya estaba en la bandeja.`
+        : `Enlace guardado: «${statusTitle}»${details ? `; ${details}` : ""}.`);
   } catch (error) {
     setStatus(error.message || "No se pudo guardar el enlace.", true);
   } finally {
@@ -1726,6 +1754,7 @@ function clearFilters() {
   activeFilter = "all";
   activeTag = "";
   activeUntagged = false;
+  tagFilterQuery = "";
   activeDomain = "";
   activeDateFilter = "all";
   setActiveDateRange("", "");
@@ -1856,6 +1885,16 @@ function handleKeyboardShortcuts(event) {
   }
   if (event.key !== "Escape") return;
 
+  if (
+    target instanceof HTMLInputElement && target.matches("input[data-tag-filter-search]") && tagFilterQuery
+  ) {
+    event.preventDefault();
+    target.value = "";
+    tagFilterQuery = "";
+    applyTagFilterSearch();
+    return;
+  }
+
   if (editingId) {
     event.preventDefault();
     const id = editingId;
@@ -1904,6 +1943,7 @@ function handleKeyboardShortcuts(event) {
     activeDomain = "";
     activeTag = "";
     activeUntagged = false;
+    tagFilterQuery = "";
     activeDateFilter = "all";
     setActiveDateRange("", "");
     if (elements.dateFilter) elements.dateFilter.value = activeDateFilter;
@@ -1973,7 +2013,7 @@ function renderReadings() {
   const query = normalizeSearchText(elements.search.value).trim();
   const searchQuery = parseSearchQuery(query);
   if (elements.clearFiltersButton) {
-    const hasFilters = Boolean(query || activeFilter !== "all" || activeTag || activeUntagged || activeDomain || activeDateFilter !== "all" || activeDateFrom || activeDateTo);
+    const hasFilters = Boolean(query || tagFilterQuery.trim() || activeFilter !== "all" || activeTag || activeUntagged || activeDomain || activeDateFilter !== "all" || activeDateFrom || activeDateTo);
     elements.clearFiltersButton.hidden = !hasFilters;
   }
   const previousTag = activeTag;
@@ -2144,6 +2184,7 @@ function renderReadings() {
         ? "No hay lecturas de hoy"
         : activeDateFilter === "yesterday"
         ? "No hay lecturas de ayer"
+        : activeDateFilter === "future" ? "No hay lecturas con fecha futura"
         : activeDateFilter === "week"
         ? "No hay lecturas de los últimos 7 días"
         : activeDateFilter === "month" ? "No hay lecturas de los últimos 30 días"
@@ -2183,6 +2224,7 @@ function describePrintFilters() {
   const dateLabels = {
     today: "Hoy",
     yesterday: "Ayer",
+    future: "Fecha futura",
     week: "Últimos 7 días",
     month: "Últimos 30 días",
     middle: "Entre 31 y 90 días",
@@ -2203,7 +2245,8 @@ function describePrintFilters() {
     oldest: "Más antiguas",
     title: "Título A–Z",
     favorites: "Favoritas primero",
-    site: "Sitio A–Z"
+    site: "Sitio A–Z",
+    pending: "Pendientes primero"
   };
   const order = sortLabels[activeSort] || sortLabels.newest;
   return filters.length
@@ -2325,9 +2368,18 @@ function parseSearchQuery(query) {
           addClause({ type: operator[1], value: boundary });
           continue;
         }
-      } else if (operator[1] === "during" && ["today", "yesterday", "week", "month", "middle", "quarter", "older", "older90"].includes(value)) {
-        addClause({ type: "during", value });
-        continue;
+      } else if (operator[1] === "during") {
+        const dayCount = value.match(/^(\d{1,4})d$/);
+        if (dayCount) {
+          const days = Number(dayCount[1]);
+          if (days >= 1 && days <= 3650) {
+            addClause({ type: "during", value: days });
+            continue;
+          }
+        } else if (["future", "today", "yesterday", "week", "month", "middle", "quarter", "older", "older90"].includes(value)) {
+          addClause({ type: "during", value });
+          continue;
+        }
       }
     }
     const text = token.replace(/^"|"$/g, "");
@@ -2455,6 +2507,12 @@ function renderFilterCounts(items) {
 }
 
 function renderTagFilters(tags, matchingItems) {
+  if (tags.length === 0) tagFilterQuery = "";
+  const focusedTagSearch = elements.tagFilters.querySelector("input[data-tag-filter-search]") === document.activeElement
+    ? document.activeElement
+    : null;
+  const searchSelectionStart = focusedTagSearch?.selectionStart ?? null;
+  const searchSelectionEnd = focusedTagSearch?.selectionEnd ?? null;
   const focusedButton = elements.tagFilters.contains(document.activeElement)
     ? document.activeElement.closest("button[data-tag-filter], button[data-untagged-filter]")
     : null;
@@ -2474,8 +2532,20 @@ function renderTagFilters(tags, matchingItems) {
   elements.tagFilters.hidden = tags.length === 0 && untaggedCount === 0;
   elements.tagFilters.replaceChildren();
   if (tags.length === 0 && untaggedCount === 0) {
-    if (focusedButton) elements.search.focus();
+    if (focusedButton || focusedTagSearch) elements.search.focus();
     return;
+  }
+
+  if (tags.length >= 8 || tagFilterQuery) {
+    const tagSearch = document.createElement("input");
+    tagSearch.className = "tag-filter-search";
+    tagSearch.type = "search";
+    tagSearch.maxLength = MAX_TAG_LENGTH;
+    tagSearch.placeholder = "Filtrar etiquetas…";
+    tagSearch.setAttribute("aria-label", "Filtrar etiquetas por nombre");
+    tagSearch.dataset.tagFilterSearch = "true";
+    tagSearch.value = tagFilterQuery;
+    elements.tagFilters.append(tagSearch);
   }
 
   const allButton = document.createElement("button");
@@ -2510,13 +2580,50 @@ function renderTagFilters(tags, matchingItems) {
     elements.tagFilters.append(button);
   }
 
-  if (focusedButton) {
+  const noTagMatches = document.createElement("span");
+  noTagMatches.className = "tag-filter-empty";
+  noTagMatches.dataset.tagFilterEmpty = "true";
+  noTagMatches.setAttribute("role", "status");
+  noTagMatches.textContent = "Ninguna etiqueta coincide";
+  noTagMatches.hidden = true;
+  elements.tagFilters.append(noTagMatches);
+
+  applyTagFilterSearch();
+
+  if (focusedTagSearch) {
+    const replacement = elements.tagFilters.querySelector("input[data-tag-filter-search]");
+    if (replacement) {
+      replacement.focus();
+      if (searchSelectionStart !== null) replacement.setSelectionRange(searchSelectionStart, searchSelectionEnd);
+    } else {
+      elements.search.focus();
+    }
+  } else if (focusedButton) {
     const replacement = [...elements.tagFilters.querySelectorAll("button[data-tag-filter], button[data-untagged-filter]")]
       .find((button) => focusedUntagged
         ? button.dataset.untaggedFilter === "true"
         : button.dataset.tagFilter === focusedTag);
     (replacement || allButton).focus();
   }
+}
+
+function handleTagFilterSearch(event) {
+  if (!(event.target instanceof HTMLInputElement) || !event.target.matches("input[data-tag-filter-search]")) return;
+  tagFilterQuery = event.target.value;
+  applyTagFilterSearch();
+}
+
+function applyTagFilterSearch() {
+  const query = normalizeSearchText(tagFilterQuery.trim());
+  let visibleTags = 0;
+  for (const button of elements.tagFilters.querySelectorAll("button[data-tag-filter]")) {
+    const tag = button.dataset.tagFilter;
+    if (!tag) continue;
+    button.hidden = query.length > 0 && tag !== activeTag && !normalizeSearchText(tag).includes(query);
+    if (!button.hidden) visibleTags += 1;
+  }
+  const noTagMatches = elements.tagFilters.querySelector("[data-tag-filter-empty]");
+  if (noTagMatches) noTagMatches.hidden = query.length === 0 || visibleTags > 0;
 }
 
 function updateTagSuggestions() {
@@ -2558,6 +2665,11 @@ function renderSiteFilter() {
 }
 
 function compareReadings(left, right) {
+  if (activeSort === "pending") {
+    const pendingDifference = Number(left.read === true) - Number(right.read === true);
+    if (pendingDifference !== 0) return pendingDifference;
+    return (Number(right.createdAt) || 0) - (Number(left.createdAt) || 0);
+  }
   if (activeSort === "site") {
     const siteDifference = hostnameFrom(left.url).localeCompare(hostnameFrom(right.url), "es", { sensitivity: "base" });
     if (siteDifference !== 0) return siteDifference;
@@ -2887,6 +2999,17 @@ function parseTags(value) {
     }
   }
   return tags;
+}
+
+function addedTagsLabel(count) {
+  return `${count} ${count === 1 ? "etiqueta" : "etiquetas"}`;
+}
+
+function savedReadingDetails(result) {
+  const details = [];
+  if (result.tagsAddedCount > 0) details.push(addedTagsLabel(result.tagsAddedCount));
+  if (result.favoriteAdded) details.push("marcada como favorita");
+  return details.join(" y ");
 }
 
 function hostnameFrom(url) {

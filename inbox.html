@@ -29,6 +29,9 @@
         <input id="add-url" type="text" inputmode="url" maxlength="4096" placeholder="Pega una URL o un dominio…" autocomplete="url" aria-keyshortcuts="A" title="Atajo: A" required>
         <label class="visually-hidden" for="add-url-title">Título opcional</label>
         <input id="add-url-title" type="text" maxlength="500" placeholder="Título (opcional)" autocomplete="off">
+        <label class="visually-hidden" for="add-url-tags">Etiquetas opcionales, separadas por comas</label>
+        <input id="add-url-tags" type="text" maxlength="338" list="tag-suggestions" placeholder="Etiquetas (opcional)" title="Separadas por comas; máximo 10 etiquetas" autocomplete="off">
+        <label class="add-url-favorite"><input id="add-url-favorite" type="checkbox"> Marcar favorita</label>
         <button type="submit">Añadir URL</button>
       </form>
       <details class="url-list-entry">
@@ -63,12 +66,14 @@
             <option value="title">Título A–Z</option>
             <option value="favorites">Favoritas primero</option>
             <option value="site">Sitio A–Z</option>
+            <option value="pending">Pendientes primero</option>
           </select>
         </label>
         <label class="sort-control">
           <span class="visually-hidden">Filtrar por antigüedad</span>
           <select id="date-filter" aria-label="Filtrar por antigüedad">
             <option value="all">Cualquier fecha</option>
+            <option value="future">Fecha futura</option>
             <option value="today">Hoy</option>
             <option value="yesterday">Ayer</option>
             <option value="week">Últimos 7 días</option>

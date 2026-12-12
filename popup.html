@@ -24,11 +24,17 @@
         <span class="save-icon" aria-hidden="true">＋</span>
         <span>Guardar página actual</span>
       </button>
+      <details class="save-tags-options">
+        <summary>Añadir etiquetas (opcional)</summary>
+        <label class="visually-hidden" for="save-page-tags">Etiquetas para la página actual, separadas por comas</label>
+        <input id="save-page-tags" type="text" maxlength="338" list="tag-suggestions" placeholder="trabajo, historia, por revisar" title="Separadas por comas; máximo 10 etiquetas" autocomplete="off">
+        <label class="save-favorite-option"><input id="save-page-favorite" type="checkbox"> Marcar como favorita</label>
+      </details>
       <p class="hint">Atajos: Ctrl+S/⌘S aquí; Ctrl+Mayús+Y/⌘Mayús+Y desde cualquier pestaña. Para guardar un fragmento, selecciónalo y abre el menú contextual.</p>
       <p class="status" id="status" role="status" aria-live="polite"></p>
 
       <label class="search-box">
-        <span class="visually-hidden">Buscar en la bandeja (puedes combinar texto con title:título, url:dominio, note:texto, excerpt:texto, is:pending, is:read, is:favorite, is:untagged, has:note, has:excerpt, tag:etiqueta, site:dominio, during:week, after:AAAA-MM-DD o before:AAAA-MM-DD; anteponer un guion excluye la condición. Las fechas son locales y los límites inclusivos. Usa comillas para valores con espacios. Atajos: / o Ctrl+F/⌘F; Enter abre el primer resultado visible; ? muestra los atajos)</span>
+        <span class="visually-hidden">Buscar en la bandeja (puedes combinar texto con title:título, url:dominio, note:texto, excerpt:texto, is:pending, is:read, is:favorite, is:untagged, has:note, has:excerpt, tag:etiqueta, site:dominio, during:future, during:15d, after:AAAA-MM-DD o before:AAAA-MM-DD; during acepta de 1 a 3650 días. Anteponer un guion excluye la condición. Las fechas son locales y los límites inclusivos. Usa comillas para valores con espacios. Atajos: / o Ctrl+F/⌘F; Enter abre el primer resultado visible; ? muestra los atajos)</span>
         <span class="search-icon" aria-hidden="true">⌕</span>
         <input id="search" type="search" placeholder="Buscar o filtrar lecturas…" autocomplete="off">
         <kbd class="search-shortcut" aria-hidden="true">/</kbd>
@@ -49,12 +55,14 @@
             <option value="title">Título A–Z</option>
             <option value="favorites">Favoritas primero</option>
             <option value="site">Sitio A–Z</option>
+            <option value="pending">Pendientes primero</option>
           </select>
         </label>
         <label class="sort-control">
           <span class="visually-hidden">Filtrar por antigüedad</span>
           <select id="date-filter" aria-label="Filtrar por antigüedad">
             <option value="all">Cualquier fecha</option>
+            <option value="future">Fecha futura</option>
             <option value="today">Hoy</option>
             <option value="yesterday">Ayer</option>
             <option value="week">Últimos 7 días</option>
@@ -91,7 +99,7 @@
           <li><span>Lecturas con nota o fragmento</span><span><kbd>has:note</kbd> <kbd>has:excerpt</kbd> <kbd>site:example.com</kbd></span></li>
           <li><span>Buscar dentro de un campo</span><span><kbd>title:"cambio climático"</kbd> <kbd>note:pendiente</kbd></span></li>
           <li><span>Filtrar por fecha guardada, ambos límites inclusivos</span><span><kbd>after:2026-01-01</kbd> <kbd>before:2026-01-31</kbd></span></li>
-          <li><span>Filtrar por periodo relativo</span><span><kbd>during:today</kbd> <kbd>during:week</kbd> <kbd>during:month</kbd></span></li>
+          <li><span>Filtrar por periodo relativo</span><span><kbd>during:future</kbd> <kbd>during:week</kbd> <kbd>during:15d</kbd></span></li>
           <li><span>Excluir una condición</span><span><kbd>-is:read</kbd> <kbd>-tag:historia</kbd> <kbd>-palabra</kbd></span></li>
           <li><span>Abrir primer resultado visible</span><kbd>Enter</kbd></li>
           <li><span>Guardar página actual</span><kbd>Ctrl+S</kbd>/<kbd>⌘S</kbd></li>

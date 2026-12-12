@@ -87,9 +87,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 async function handleMessage(message) {
   switch (message.type) {
     case "save-current-page":
-      return saveCurrentTab(message.tabId);
+      return saveCurrentTab(message.tabId, message.tags, message.favorite);
     case "save-url":
-      return saveUrl(message.url, message.title);
+      return saveUrl(message.url, message.title, message.tags, message.favorite);
     case "toggle-reading":
       return toggleReading(message.id);
     case "toggle-favorite":
@@ -136,8 +136,8 @@ async function handleMessage(message) {
 
 function updateViewSettings(changes) {
   const validators = {
-    sort: (value) => ["newest", "oldest", "title", "favorites", "site"].includes(value),
-    dateFilter: (value) => ["all", "today", "yesterday", "week", "month", "middle", "quarter", "older", "older90"].includes(value),
+    sort: (value) => ["newest", "oldest", "title", "favorites", "site", "pending"].includes(value),
+    dateFilter: (value) => ["all", "future", "today", "yesterday", "week", "month", "middle", "quarter", "older", "older90"].includes(value),
     filter: (value) => ["all", "pending", "read", "favorite"].includes(value),
     tag: (value) => typeof value === "string" && value.length <= MAX_TAG_LENGTH,
     untagged: (value) => typeof value === "boolean",
@@ -189,17 +189,19 @@ function withDeleteUndoMutation(operation) {
   return queued;
 }
 
-async function saveCurrentTab(tabId) {
+async function saveCurrentTab(tabId, tags = [], favorite = false) {
   const tab = await chrome.tabs.get(tabId);
   if (!isWebUrl(tab.url)) throw new Error("Solo puedes guardar páginas web con dirección http o https.");
   return saveReading({
     url: tab.url,
     title: tab.title?.trim() || hostnameFrom(tab.url) || "Página guardada",
-    excerpt: ""
+    excerpt: "",
+    tags,
+    favorite
   });
 }
 
-function saveUrl(value, titleValue = "") {
+function saveUrl(value, titleValue = "", tags = [], favorite = false) {
   if (typeof value !== "string") throw new Error("Introduce una dirección web válida.");
   const enteredUrl = value.trim();
   if (enteredUrl.length > 4096) throw new Error("La dirección no puede superar los 4096 caracteres.");
@@ -216,7 +218,7 @@ function saveUrl(value, titleValue = "") {
   }
   const url = new URL(rawUrl).href;
   if (url.length > 4096) throw new Error("La dirección no puede superar los 4096 caracteres.");
-  return saveReading({ url, title: titleValue.trim() || hostnameFrom(url), excerpt: "" });
+  return saveReading({ url, title: titleValue.trim() || hostnameFrom(url), excerpt: "", tags, favorite });
 }
 
 function rememberOpenedPending(value) {
@@ -267,19 +269,37 @@ function rollbackRememberedPending(expectedUrl, expectedToken, previousUrl, prev
   return operation;
 }
 
-function saveReading({ url, title, excerpt }) {
+function saveReading({ url, title, excerpt, tags = [], favorite = false }) {
   if (typeof url !== "string" || url.length > 4096 || !isWebUrl(url)) {
     throw new Error("La dirección debe ser una URL http o https de hasta 4096 caracteres.");
   }
+  const normalizedTags = normalizeTags(tags);
+  if (!normalizedTags) throw new Error(`Puedes añadir hasta ${MAX_TAGS_PER_READING} etiquetas de ${MAX_TAG_LENGTH} caracteres como máximo.`);
+  if (typeof favorite !== "boolean") throw new Error("El estado de favorita no es válido.");
   return withReadingMutation((readings) => {
     const duplicate = readings.find((item) => item.url === url && item.excerpt === excerpt);
     if (duplicate) {
-      if (!duplicate.read) return { changed: false, result: { duplicate: true, reading: duplicate } };
-      const reading = { ...duplicate, read: false, createdAt: Date.now() };
+      const currentTags = normalizeTags(duplicate.tags || []) || [];
+      const mergedTags = normalizeTags([...currentTags, ...normalizedTags]);
+      if (!mergedTags) throw new Error(`Una lectura no puede tener más de ${MAX_TAGS_PER_READING} etiquetas.`);
+      const tagsAddedCount = mergedTags.length - currentTags.length;
+      const favoriteAdded = favorite && duplicate.favorite !== true;
+      if (!duplicate.read && tagsAddedCount === 0 && !favoriteAdded) {
+        return { changed: false, result: { duplicate: true, reading: duplicate, tagsAddedCount: 0, favoriteAdded: false } };
+      }
+      const reopened = duplicate.read === true;
+      const reading = {
+        ...duplicate,
+        tags: mergedTags,
+        favorite: duplicate.favorite === true || favorite,
+        ...(reopened ? { read: false, createdAt: Date.now() } : {})
+      };
+      const next = readings.map((item) => item.id === duplicate.id ? reading : item);
+      assertStorageLimits(next);
       return {
         changed: true,
-        readings: readings.map((item) => item.id === duplicate.id ? reading : item),
-        result: { duplicate: true, reopened: true, reading }
+        readings: next,
+        result: { duplicate: true, reopened, tagsAddedCount, favoriteAdded, reading }
       };
     }
 
@@ -289,14 +309,14 @@ function saveReading({ url, title, excerpt }) {
       title: String(title || hostnameFrom(url) || "Página guardada").slice(0, 500),
       excerpt: String(excerpt || "").slice(0, MAX_EXCERPT_LENGTH),
       note: "",
-      tags: [],
-      favorite: false,
+      tags: normalizedTags,
+      favorite,
       createdAt: Date.now(),
       read: false
     };
     const next = [reading, ...readings];
     assertStorageLimits(next);
-    return { changed: true, readings: next, result: { duplicate: false, reading } };
+    return { changed: true, readings: next, result: { duplicate: false, tagsAddedCount: normalizedTags.length, favoriteAdded: favorite, reading } };
   });
 }
 

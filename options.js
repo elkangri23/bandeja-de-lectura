@@ -58,6 +58,7 @@ const elements = {
 elements.extensionVersion.textContent = chrome.runtime.getManifest().version;
 
 let pendingImport = null;
+let pendingImportFiles = [];
 let pendingImportCanFit = false;
 let pendingImportSnapshot = null;
 let pendingImportSkippedCount = 0;
@@ -305,6 +306,7 @@ async function prepareImport(droppedFiles = null) {
   if (files.length === 0) return;
 
   pendingImport = null;
+  pendingImportFiles = [];
   pendingImportCanFit = false;
   pendingImportSnapshot = null;
   pendingImportSkippedCount = 0;
@@ -326,6 +328,7 @@ async function prepareImport(droppedFiles = null) {
 
   try {
     const imported = [];
+    const fileResults = [];
     for (const [index, file] of files.entries()) {
       setStatus(files.length === 1
         ? `Leyendo y validando ${file.name}…`
@@ -334,6 +337,7 @@ async function prepareImport(droppedFiles = null) {
         const result = await parseImportFile(file);
         imported.push(...result.readings);
         pendingImportSkippedCount += result.skippedCount;
+        fileResults.push({ file, readings: result.readings, readingCount: result.readings.length, skippedCount: result.skippedCount });
       } catch (error) {
         throw new Error(file.name + ": " + (error.message || "no se pudo leer el archivo."));
       }
@@ -350,19 +354,8 @@ async function prepareImport(droppedFiles = null) {
     elements.importPreviewFile.textContent = fileLabel;
     elements.importPreviewFiles.hidden = files.length < 2;
     elements.importPreviewFiles.open = false;
-    elements.importPreviewFileList.replaceChildren();
-    if (files.length > 1) {
-      elements.importPreviewFilesSummary.textContent = `Ver los ${files.length} archivos incluidos`;
-      for (const file of files) {
-        const row = document.createElement("li");
-        const name = document.createElement("span");
-        const size = document.createElement("span");
-        name.textContent = file.name;
-        size.textContent = formatBytes(file.size);
-        row.append(name, size);
-        elements.importPreviewFileList.append(row);
-      }
-    }
+    pendingImportFiles = fileResults;
+    renderImportFileDetails(pendingImportFiles, current);
     pendingImport = imported;
     renderImportPreview(imported, current);
     elements.importPreview.hidden = false;
@@ -699,6 +692,42 @@ function renderImportPreview(imported, current) {
     : "No hay lecturas nuevas";
 }
 
+function renderImportFileDetails(fileResults, current) {
+  elements.importPreviewFiles.hidden = fileResults.length < 2;
+  elements.importPreviewFileList.replaceChildren();
+  if (fileResults.length < 2) return;
+
+  const importKeys = new Set(current.map((item) => itemKey(item.url, item.excerpt)));
+  elements.importPreviewFilesSummary.textContent = `Ver los ${fileResults.length} archivos incluidos`;
+  for (const result of fileResults) {
+    let newCount = 0;
+    let duplicateCount = 0;
+    for (const reading of result.readings) {
+      const key = itemKey(reading.url, reading.excerpt);
+      if (importKeys.has(key)) duplicateCount += 1;
+      else {
+        newCount += 1;
+        importKeys.add(key);
+      }
+    }
+
+    const row = document.createElement("li");
+    const name = document.createElement("span");
+    const details = document.createElement("span");
+    const readingLabel = result.readingCount === 1 ? "lectura" : "lecturas";
+    const duplicateLabel = duplicateCount === 1 ? "duplicada" : "duplicadas";
+    const skippedLabel = result.skippedCount === 1 ? "enlace omitido" : "enlaces omitidos";
+    name.textContent = result.file.name;
+    details.textContent = [
+      formatBytes(result.file.size),
+      `${formatCount(result.readingCount)} ${readingLabel}: ${formatCount(newCount)} nuevas, ${formatCount(duplicateCount)} ${duplicateLabel}`,
+      ...(result.skippedCount > 0 ? [`${formatCount(result.skippedCount)} ${skippedLabel}`] : [])
+    ].join(" · ");
+    row.append(name, details);
+    elements.importPreviewFileList.append(row);
+  }
+}
+
 async function refreshPendingImportPreview() {
   if (
     !pendingImport || !pendingImportSnapshot || elements.importPreview.hidden ||
@@ -717,6 +746,7 @@ async function refreshPendingImportPreview() {
     if (JSON.stringify(current) === pendingImportSnapshot) return;
     const confirmHadFocus = document.activeElement === elements.confirmImportButton;
     renderImportPreview(importBeingReviewed, current);
+    renderImportFileDetails(pendingImportFiles, current);
     updateBusyState(false);
     if (confirmHadFocus && elements.confirmImportButton.disabled) {
       elements.importPreviewSummary.focus();
@@ -799,6 +829,7 @@ async function confirmImport() {
     const current = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
     if (JSON.stringify(current) !== pendingImportSnapshot) {
       renderImportPreview(pendingImport, current);
+      renderImportFileDetails(pendingImportFiles, current);
       setStatus("La bandeja cambió desde que preparaste la copia. Revisa el resumen actualizado y confirma otra vez.");
       return;
     }
@@ -813,10 +844,12 @@ async function confirmImport() {
       const latest = await chrome.storage.local.get(STORAGE_KEY);
       const latestReadings = Array.isArray(latest[STORAGE_KEY]) ? latest[STORAGE_KEY] : [];
       renderImportPreview(pendingImport, latestReadings);
+      renderImportFileDetails(pendingImportFiles, latestReadings);
       setStatus("La bandeja cambió justo al confirmar. Revisa el resumen actualizado y confirma otra vez.");
       return;
     }
     pendingImport = null;
+    pendingImportFiles = [];
     pendingImportCanFit = false;
     pendingImportSnapshot = null;
     pendingImportSkippedCount = 0;
@@ -836,6 +869,7 @@ async function confirmImport() {
 function cancelImport() {
   if (elements.importDropzone.dataset.busy === "true") return;
   pendingImport = null;
+  pendingImportFiles = [];
   pendingImportCanFit = false;
   pendingImportSnapshot = null;
   pendingImportSkippedCount = 0;
