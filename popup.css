@@ -103,6 +103,15 @@ h1 { margin: 0; font-size: 25px; letter-spacing: -.04em; }
 .filters { display: flex; flex-wrap: wrap; min-width: 0; gap: 6px; }
 .sort-control select { max-width: 130px; height: 30px; padding: 0 7px; border: 1px solid #e1e5df; border-radius: 8px; color: #64746a; background: #fff; font-size: 10px; }
 .sort-control select:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.custom-date-filter { margin-top: 6px; color: #788279; font-size: 10px; }
+.custom-date-filter summary { width: fit-content; cursor: pointer; }
+.custom-date-filter summary:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
+.custom-date-filter form { display: flex; flex-wrap: wrap; align-items: end; gap: 7px; margin-top: 7px; }
+.custom-date-filter label { display: grid; gap: 3px; }
+.custom-date-filter input { min-height: 29px; padding: 3px 6px; border: 1px solid #dfe5dc; border-radius: 7px; color: #526e59; background: #fff; font-size: 10px; }
+.custom-date-filter input:focus-visible { outline: 2px solid #6f9478; outline-offset: 1px; }
+.custom-date-filter button { min-height: 29px; padding: 0 9px; border: 1px solid #355c45; border-radius: 7px; color: #fff; background: #355c45; cursor: pointer; font-size: 10px; font-weight: 650; }
+.custom-date-filter button:hover { background: #294c37; }
 .clear-filters-button { padding: 6px 9px; border: 1px solid #dce5db; border-radius: 8px; color: #526e59; background: #fff; cursor: pointer; font-size: 10px; font-weight: 650; }
 .clear-filters-button:hover { background: #edf3ec; }
 .clear-filters-button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
@@ -207,6 +216,7 @@ body.is-dark .settings-button,
 body.is-dark .clear-filters-button,
 body.is-dark .search-box,
 body.is-dark .sort-control select,
+body.is-dark .custom-date-filter input,
 body.is-dark .tag-filter-button,
 body.is-dark .reading-card,
 body.is-dark .show-more-button,
@@ -236,6 +246,7 @@ body.is-dark .text-button,
 body.is-dark .edit-save,
 body.is-dark .full-inbox-button { color: #b8d2ba; }
 body.is-dark .shortcut-help { color: #9da99e; }
+body.is-dark .custom-date-filter { color: #9da99e; }
 body.is-dark .shortcut-help kbd { border-color: #39443b; color: #c4d6c6; background: #232b25; }
 body.is-dark .status[data-error="true"],
 body.is-dark .text-button.delete { color: #e7b5ae; }

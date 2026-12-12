@@ -58,14 +58,24 @@ Desde el icono de la extensión se guarda la URL, el título y, si hay una selec
 
 ## Estado del prototipo
 
-La versión actual es `1.0.126`.
+La importación admite seleccionar o arrastrar hasta 50 archivos compatibles a la vez. Se combinan en una única vista previa, con un límite conjunto de 12 MB y detección de duplicados entre archivos. Durante la lectura se indica el archivo que se está procesando.
+
+La vista previa de importación múltiple muestra el tamaño total y una lista desplegable con el nombre y tamaño de cada archivo.
+
+Cada lectura incluye ahora una acción para copiar su enlace al portapapeles.
+
+En la bandeja completa puedes copiar en una sola acción las URL únicas de todos los resultados filtrados.
+
+La búsqueda admite combinar palabras con filtros: `is:pending`, `is:read`, `is:favorite`, `is:untagged`, `has:note`, `has:excerpt`, `tag:historia`, `site:example.com`, `during:week`, `during:month`, `after:2026-01-01` y `before:2026-01-31`. Para buscar en un campo concreto usa `title:`, `url:`, `note:` o `excerpt:`; por ejemplo `title:"cambio climático"`. `during:week` y `during:month` usan ventanas móviles de 7 y 30 días; `today` y `yesterday` usan fechas locales. Los límites de fecha absoluta incluyen el día completo en la hora local. Anteponer `-` excluye una condición, como en `-tag:historia` o `-"palabra buscada"`. Las etiquetas con espacios se escriben entre comillas, por ejemplo `tag:"ciencia ficción"`.
+
+La versión actual es `1.0.154`.
 
 ### Guardado y navegación
 
 - Guarda páginas desde el popup, anuncia mientras se completa la operación, con `Ctrl+S`/`⌘S` o el atajo global `Ctrl+Mayús+Y`/`⌘Mayús+Y`, y guarda selecciones desde el menú contextual.
 - Permite pegar y guardar una URL o dominio directamente desde la bandeja completa, sin abrir la página primero, con un título opcional; añade `https://` si falta el protocolo.
-- Permite imprimir todos los resultados filtrados desde la bandeja completa, incluidos los que todavía no se han desplegado en pantalla; el documento incluye las URL y los estados de lectura y favorita.
-- Permite pegar varias URL en bloque, con comentarios `#`, títulos `# Título:`, etiquetas `# Etiquetas:`, viñetas y enlaces Markdown; valida la lista antes de fusionarla y omite los enlaces repetidos.
+- Permite imprimir todos los resultados filtrados desde la bandeja completa, incluidos los que todavía no se han desplegado en pantalla; el documento incluye filtros, orden, URL y estados de lectura y favorita.
+- Permite pegar varias URL en bloque, con columnas tabuladas de URL, título, etiquetas y estados, comentarios `#`, títulos `# Título:`, etiquetas `# Etiquetas:`, viñetas y enlaces Markdown; muestra una vista previa de enlaces nuevos, guardados y repetidos, y `Ctrl+Enter`/`⌘Enter` envía la lista validada.
 - Reabre páginas leídas al guardarlas otra vez y registra la posición al abrir pendientes desde títulos, búsqueda o navegación relativa, y revierte fallos de apertura sin sobrescribir una posición más reciente de otra vista.
 - Abre pendientes filtradas en bloques de hasta diez, conserva el orden circular y omite lecturas que cambian de estado o dejan de coincidir con los filtros.
 
@@ -73,18 +83,18 @@ La versión actual es `1.0.126`.
 
 - Marca lecturas como leídas, pendientes o favoritas; gestiona etiquetas individuales o en lote, notas y fragmentos.
 - Busca en título, dirección, fragmento, nota y etiquetas, sin distinguir mayúsculas ni acentos; resalta las coincidencias y muestra la URL cuando solo coincide la dirección, y expande textos largos coincidentes.
-- Filtra por estado, fecha, etiqueta o sitio; ordena por fecha, título, favoritas o sitio, y recuerda las preferencias entre sesiones.
+- Filtra por estado, periodos predefinidos o intervalo de fechas personalizado visible en el panel plegado, etiqueta o sitio; ordena por fecha, título, favoritas o sitio, y recuerda las preferencias entre sesiones y ventanas.
 
 ### Accesibilidad y sincronización
 
-- Incluye atajos de teclado, acceso a su ayuda con `?`, acceso al formulario de URL con `A`, etiquetas accesibles, anuncios de resultados, foco visible en controles y enlaces, y mantiene el foco en la lista al mostrar el último bloque de resultados; `Esc` cancela ediciones, limpia el formulario de URL o los filtros según el foco, ofrece controles para expandir contenido y respeta la preferencia del sistema para reducir el movimiento.
+- Incluye atajos de teclado, acceso a su ayuda con `?`, acceso al formulario de URL con `A` y al pegado en bloque con `L`, etiquetas accesibles, anuncios de resultados, foco visible en controles y enlaces, y mantiene el foco en la lista al mostrar el último bloque de resultados; `Esc` cancela ediciones, limpia el formulario de URL o los filtros según el foco, ofrece controles para expandir contenido y respeta la preferencia del sistema para reducir el movimiento.
 - Mantiene borradores y foco durante actualizaciones cuando el control sigue disponible; sincroniza cambios entre ventanas.
 - Permite deshacer eliminaciones durante la sesión, con controles accesibles y persistencia coordinada entre vistas; cada operación se identifica para que una limpieza atrasada no borre un deshacer posterior, y la carga inicial no pisa mensajes de estado más recientes.
 
 ### Copias de seguridad y almacenamiento
 
-- Exporta la bandeja completa o filtrada como JSON, Markdown, CSV o TSV.
-- Importa y exporta marcadores HTML para navegadores; la exportación organiza las etiquetas como carpetas y conserva títulos, fechas, notas, fragmentos y estados al reimportarla en Bandeja. También exporta listas de URL en `.txt` desde Ajustes o con los resultados filtrados; los comentarios `# Título:`, `# Etiquetas:`, `# Favorita:` y `# Leída:` conservan esos datos al reimportar. Importa JSON, CSV, TSV, texto tabulado de Excel, listas de URL por línea (también con viñetas y enlaces Markdown) y accesos directos `.url` de Windows o `.webloc` de macOS; admite líneas vacías y comentarios `#` en las listas de URL, y señala el número de línea si una dirección es inválida. Las carpetas de usuario y etiquetas explícitas de los marcadores HTML importados se conservan como etiquetas, sin añadir la carpeta raíz del navegador. Admite cabeceras habituales en español e inglés, estados `read`/`unread` y valores `Sí`/`No`, `Yes`/`No`, `Y`/`N` y `Verdadero`/`Falso`, fechas ISO, `día/mes/año`, números de serie de Excel y marcas Unix en segundos o milisegundos, también en atributos de fecha HTML; usa el dominio como título si falta esa columna. Muestra el nombre y el tamaño del archivo junto a una vista previa y conserva las lecturas existentes al omitir duplicados.
+- Exporta la bandeja completa o filtrada como JSON, Markdown, CSV o TSV; puede reimportar su propio Markdown conservando títulos, etiquetas, favoritos, estado de lectura, fragmentos, notas y fecha de guardado, incluso en los archivos antiguos que solo muestran la fecha visible. También importa listas Markdown numeradas, casillas `[x]`/`[ ]` y secciones de estado y favoritas en español o inglés.
+- Importa y exporta marcadores HTML para navegadores; la exportación organiza las etiquetas como carpetas y conserva títulos, fechas, notas, fragmentos y estados al reimportarla en Bandeja. También exporta listas de URL en `.txt` desde Ajustes o con los resultados filtrados; los comentarios `# Título:`, `# Etiquetas:`, `# Favorita:`, `# Leída:` y `# Fecha de guardado:` conservan esos datos al reimportar. Importa JSON, CSV, TSV, texto tabulado de Excel, listas de URL por línea (también con viñetas y enlaces Markdown) y accesos directos `.url` de Windows o `.webloc` de macOS; admite líneas vacías y comentarios `#` en las listas de URL, y señala el número de línea si una dirección es inválida. Las carpetas de usuario y etiquetas explícitas de los marcadores HTML importados se conservan como etiquetas, sin añadir la carpeta raíz del navegador. Admite cabeceras habituales en español e inglés, estados `read`/`unread` y valores `Sí`/`No`, `Yes`/`No`, `Y`/`N` y `Verdadero`/`Falso`, fechas ISO, `día/mes/año`, números de serie de Excel y marcas Unix en segundos o milisegundos, también en atributos de fecha HTML; usa el dominio como título si falta esa columna. Muestra el nombre y el tamaño del archivo junto a una vista previa y conserva las lecturas existentes al omitir duplicados.
 - Valida columnas, comillas, fechas, estados y espacio disponible antes de importar o guardar cambios.
 - Ajustes muestra la versión instalada y el uso de almacenamiento, anuncia el progreso de importaciones y exportaciones, y permite cambiar el tema. El script `package.ps1` genera el ZIP de distribución.
 

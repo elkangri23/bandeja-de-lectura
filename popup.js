@@ -12,7 +12,7 @@ const TAG_SEPARATOR_LENGTH = 2;
 const MAX_TAG_INPUT_LENGTH = MAX_TAGS_PER_READING * MAX_TAG_LENGTH + (MAX_TAGS_PER_READING - 1) * TAG_SEPARATOR_LENGTH;
 const SORT_OPTIONS = ["newest", "oldest", "title", "favorites", "site"];
 const FILTER_LABELS = { all: "Todas", pending: "Pendientes", read: "Leídas", favorite: "Favoritas" };
-const DATE_FILTERS = ["all", "today", "yesterday", "week", "month", "middle", "quarter", "older", "older90"];
+const DATE_FILTERS = ["all", "today", "yesterday", "week", "month", "middle", "quarter", "older", "older90", "custom"];
 const readingSearchIndex = new WeakMap();
 
 const elements = {
@@ -23,6 +23,7 @@ const elements = {
   addUrlTitle: document.querySelector("#add-url-title"),
   urlListForm: document.querySelector("#url-list-form"),
   urlListInput: document.querySelector("#url-list-input"),
+  urlListPreview: document.querySelector("#url-list-preview"),
   saveButton: document.querySelector("#save-page"),
   settingsButton: document.querySelector("#open-settings"),
   inboxButton: document.querySelector("#open-inbox"),
@@ -31,6 +32,10 @@ const elements = {
   clearFiltersButton: document.querySelector("#clear-filters"),
   sort: document.querySelector("#reading-sort"),
   dateFilter: document.querySelector("#date-filter"),
+  dateFrom: document.querySelector("#date-from"),
+  dateTo: document.querySelector("#date-to"),
+  customDateDetails: document.querySelector("#custom-date-details"),
+  customDateForm: document.querySelector("#custom-date-form"),
   densityToggle: document.querySelector("#density-toggle"),
   themeToggle: document.querySelector("#theme-toggle"),
   printButton: document.querySelector("#print-readings"),
@@ -41,6 +46,7 @@ const elements = {
   markVisiblePendingButton: document.querySelector("#mark-visible-pending"),
   deleteVisibleReadButton: document.querySelector("#delete-visible-read"),
   exportVisibleButton: document.querySelector("#export-visible"),
+  copyVisibleUrlsButton: document.querySelector("#copy-visible-urls"),
   exportFormatControl: document.querySelector("#export-format-control"),
   exportFormat: document.querySelector("#export-format"),
   tagVisibleForm: document.querySelector("#tag-visible-form"),
@@ -53,6 +59,7 @@ const elements = {
   bulkScopeNote: document.querySelector("#bulk-scope-note"),
   status: document.querySelector("#status"),
   resultsSummary: document.querySelector("#results-summary"),
+  printFilterSummary: document.querySelector("#print-filter-summary"),
   showMoreButton: document.querySelector("#show-more-readings"),
   shortcutHelp: document.querySelector(".shortcut-help")
 };
@@ -79,6 +86,8 @@ let activeUntagged = false;
 let activeDomain = "";
 let activeSort = "newest";
 let activeDateFilter = "all";
+let activeDateFrom = "";
+let activeDateTo = "";
 let compactMode = false;
 let darkMode = false;
 let editingId = null;
@@ -98,10 +107,12 @@ let openingSearchResult = false;
 let visibleFavoriteIdsToUpdate = [];
 let visibleFavoriteTarget = true;
 let renderedLimit = PAGE_SIZE;
+let urlListPreviewTimer = null;
 
 elements.saveButton?.addEventListener("click", saveCurrentPage);
 elements.addUrlForm?.addEventListener("submit", saveEnteredUrl);
 elements.urlListForm?.addEventListener("submit", addUrlList);
+elements.urlListInput?.addEventListener("input", updatePastedUrlPreview);
 elements.settingsButton.addEventListener("click", openSettings);
 elements.inboxButton?.addEventListener("click", openFullInbox);
 elements.search.addEventListener("input", handleSearchInput);
@@ -109,6 +120,7 @@ elements.filters.addEventListener("click", handleFilterChange);
 elements.clearFiltersButton?.addEventListener("click", clearFilters);
 elements.sort.addEventListener("change", saveSortPreference);
 elements.dateFilter?.addEventListener("change", handleDateFilterChange);
+elements.customDateForm?.addEventListener("submit", applyCustomDateFilter);
 elements.densityToggle?.addEventListener("click", toggleCompactMode);
 elements.themeToggle?.addEventListener("click", toggleDarkMode);
 elements.printButton?.addEventListener("click", () => window.print());
@@ -118,6 +130,7 @@ elements.markVisibleReadButton?.addEventListener("click", markVisibleAsRead);
 elements.markVisiblePendingButton?.addEventListener("click", markVisibleAsPending);
 elements.deleteVisibleReadButton?.addEventListener("click", deleteVisibleReadings);
 elements.exportVisibleButton?.addEventListener("click", exportVisibleReadings);
+elements.copyVisibleUrlsButton?.addEventListener("click", copyVisibleUrls);
 elements.tagVisibleForm?.addEventListener("submit", addTagToVisibleReadings);
 elements.tagVisibleInput?.addEventListener("input", updateRemoveTagButton);
 elements.removeVisibleTagButton?.addEventListener("click", removeTagFromVisibleReadings);
@@ -162,6 +175,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     readings = Array.isArray(changes[STORAGE_KEY].newValue) ? changes[STORAGE_KEY].newValue : [];
     readingsLoaded = true;
     updateTagSuggestions();
+    if (elements.urlListInput?.value.trim()) updatePastedUrlPreview();
     shouldRender = true;
   }
   if (changes[VIEW_SETTINGS_KEY]) {
@@ -169,6 +183,9 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     const settings = changes[VIEW_SETTINGS_KEY].newValue || {};
     activeSort = validSort(settings.sort) ? settings.sort : "newest";
     activeDateFilter = validDateFilter(settings.dateFilter) ? settings.dateFilter : "all";
+    setActiveDateRange(settings.dateFrom, settings.dateTo);
+    if (activeDateFrom || activeDateTo) activeDateFilter = "custom";
+    else if (activeDateFilter === "custom") activeDateFilter = "all";
     activeFilter = validFilter(settings.filter) ? settings.filter : "all";
     activeTag = typeof settings.tag === "string" ? settings.tag : "";
     activeUntagged = settings.untagged === true;
@@ -224,6 +241,9 @@ async function loadViewSettings() {
     const sort = settings.sort;
     activeSort = validSort(sort) ? sort : "newest";
     activeDateFilter = validDateFilter(settings.dateFilter) ? settings.dateFilter : "all";
+    setActiveDateRange(settings.dateFrom, settings.dateTo);
+    if (activeDateFrom || activeDateTo) activeDateFilter = "custom";
+    else if (activeDateFilter === "custom") activeDateFilter = "all";
     activeFilter = validFilter(settings.filter) ? settings.filter : "all";
     activeTag = typeof settings.tag === "string" ? settings.tag : "";
     activeUntagged = settings.untagged === true;
@@ -332,15 +352,54 @@ function validDateFilter(value) {
   return DATE_FILTERS.includes(value);
 }
 
+function isValidDateInput(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00`);
+  const [year, month, day] = value.split("-").map(Number);
+  return Number.isFinite(date.getTime()) && date.getFullYear() === year &&
+    date.getMonth() === month - 1 && date.getDate() === day;
+}
+
+function setActiveDateRange(from, to) {
+  activeDateFrom = isValidDateInput(from) ? from : "";
+  activeDateTo = isValidDateInput(to) ? to : "";
+  if (activeDateFrom && activeDateTo && activeDateFrom > activeDateTo) {
+    activeDateFrom = "";
+    activeDateTo = "";
+  }
+  if (elements.dateFrom) elements.dateFrom.value = activeDateFrom;
+  if (elements.dateTo) elements.dateTo.value = activeDateTo;
+  if (elements.customDateDetails) {
+    elements.customDateDetails.open = Boolean(activeDateFrom || activeDateTo);
+    const summary = elements.customDateDetails.querySelector("summary");
+    if (summary) {
+      const range = [
+        activeDateFrom && `Desde ${formatCustomDate(activeDateFrom)}`,
+        activeDateTo && `hasta ${formatCustomDate(activeDateTo)}`
+      ].filter(Boolean);
+      summary.textContent = range.length ? `Intervalo: ${range.join(" ")}` : "Intervalo personalizado";
+    }
+  }
+}
+
 function validTimestamp(value) {
   const timestamp = Number(value);
   return Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15 ? timestamp : null;
 }
 
 function matchesDateFilter(item, now) {
-  if (activeDateFilter === "all") return true;
   const createdAt = validTimestamp(item.createdAt);
   if (createdAt === null || createdAt > now) return false;
+  if (activeDateFrom || activeDateTo) {
+    if (activeDateFrom && createdAt < new Date(`${activeDateFrom}T00:00:00`).getTime()) return false;
+    if (activeDateTo) {
+      const endExclusive = new Date(`${activeDateTo}T00:00:00`);
+      endExclusive.setDate(endExclusive.getDate() + 1);
+      if (createdAt >= endExclusive.getTime()) return false;
+    }
+    return true;
+  }
+  if (activeDateFilter === "all" || activeDateFilter === "custom") return true;
   if (activeDateFilter === "today") {
     const savedDate = new Date(createdAt);
     const currentDate = new Date(now);
@@ -362,6 +421,29 @@ function matchesDateFilter(item, now) {
   if (activeDateFilter === "middle") return age > 30 * 24 * 60 * 60 * 1000 && age <= 90 * 24 * 60 * 60 * 1000;
   if (activeDateFilter === "quarter") return age <= 90 * 24 * 60 * 60 * 1000;
   if (activeDateFilter === "older90") return age > 90 * 24 * 60 * 60 * 1000;
+  return age > 30 * 24 * 60 * 60 * 1000;
+}
+
+function matchesRelativeDateFilter(item, now, filter) {
+  const createdAt = validTimestamp(item.createdAt);
+  if (createdAt === null || createdAt > now) return false;
+  const savedDate = new Date(createdAt);
+  const currentDate = new Date(now);
+  if (filter === "today") {
+    return savedDate.getFullYear() === currentDate.getFullYear() &&
+      savedDate.getMonth() === currentDate.getMonth() && savedDate.getDate() === currentDate.getDate();
+  }
+  if (filter === "yesterday") {
+    currentDate.setDate(currentDate.getDate() - 1);
+    return savedDate.getFullYear() === currentDate.getFullYear() &&
+      savedDate.getMonth() === currentDate.getMonth() && savedDate.getDate() === currentDate.getDate();
+  }
+  const age = now - createdAt;
+  if (filter === "week") return age <= 7 * 24 * 60 * 60 * 1000;
+  if (filter === "month") return age <= 30 * 24 * 60 * 60 * 1000;
+  if (filter === "middle") return age > 30 * 24 * 60 * 60 * 1000 && age <= 90 * 24 * 60 * 60 * 1000;
+  if (filter === "quarter") return age <= 90 * 24 * 60 * 60 * 1000;
+  if (filter === "older90") return age > 90 * 24 * 60 * 60 * 1000;
   return age > 30 * 24 * 60 * 60 * 1000;
 }
 
@@ -391,6 +473,7 @@ async function loadReadings() {
     readings = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
     readingsLoaded = true;
     updateTagSuggestions();
+    if (elements.urlListInput?.value.trim()) updatePastedUrlPreview();
     renderReadings();
   } catch {
     if (versionAtStart !== readingsChangeVersion || statusVersionAtStart !== statusChangeVersion) return;
@@ -496,11 +579,12 @@ async function addUrlList(event) {
   event.preventDefault();
   const submitButton = elements.urlListForm.querySelector("button[type='submit']");
   const hadInputFocus = document.activeElement === elements.urlListInput;
+  const submittedText = elements.urlListInput.value;
   submitButton.disabled = true;
   setStatus("Validando la lista de URL…");
 
   try {
-    const readingsToAdd = parsePastedUrlList(elements.urlListInput.value);
+    const readingsToAdd = parsePastedUrlList(submittedText);
     const stored = await chrome.storage.local.get(STORAGE_KEY);
     const current = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
     const result = await chrome.runtime.sendMessage({
@@ -514,10 +598,15 @@ async function addUrlList(event) {
       setStatus("La bandeja cambió mientras preparabas la lista. Revísala y vuelve a añadirla.", true);
       return;
     }
-    elements.urlListInput.value = "";
-    setStatus(result.addedCount === 0
+    const inputChangedDuringSave = elements.urlListInput.value !== submittedText;
+    if (!inputChangedDuringSave) elements.urlListInput.value = "";
+    updatePastedUrlPreview();
+    const resultMessage = result.addedCount === 0
       ? `No se añadieron enlaces; ${result.duplicateCount} ya estaban guardados.`
-      : `Añadidos ${result.addedCount} ${result.addedCount === 1 ? "enlace" : "enlaces"}; omitidos ${result.duplicateCount} repetidos.`);
+      : `Añadidos ${result.addedCount} ${result.addedCount === 1 ? "enlace" : "enlaces"}; omitidos ${result.duplicateCount} repetidos.`;
+    setStatus(inputChangedDuringSave
+      ? `${resultMessage} Se conservó la lista que editaste durante la operación.`
+      : resultMessage);
   } catch (error) {
     setStatus(error.message || "No se pudo añadir la lista de URL.", true);
   } finally {
@@ -527,12 +616,55 @@ async function addUrlList(event) {
   }
 }
 
+function updatePastedUrlPreview() {
+  if (!elements.urlListPreview) return;
+  if (urlListPreviewTimer !== null) clearTimeout(urlListPreviewTimer);
+  const text = elements.urlListInput.value;
+  if (!text.trim()) {
+    elements.urlListPreview.textContent = "";
+    elements.urlListPreview.classList.remove("has-error");
+    return;
+  }
+
+  urlListPreviewTimer = setTimeout(() => {
+    urlListPreviewTimer = null;
+    try {
+      const parsed = parsePastedUrlList(text);
+      const uniqueReadings = new Map(parsed.map((reading) => [reading.url, reading]));
+      const duplicateCount = parsed.length - uniqueReadings.size;
+      const savedKeys = new Set(readings.map((reading) => JSON.stringify([reading.url, reading.excerpt || ""])));
+      const alreadySavedCount = readingsLoaded
+        ? [...uniqueReadings.keys()].filter((url) => savedKeys.has(JSON.stringify([url, ""]))).length
+        : null;
+      if (alreadySavedCount === null) {
+        elements.urlListPreview.textContent = duplicateCount > 0
+          ? `${uniqueReadings.size} ${uniqueReadings.size === 1 ? "enlace distinto" : "enlaces distintos"}; ${duplicateCount} ${duplicateCount === 1 ? "repetido" : "repetidos"} en la lista.`
+          : `${uniqueReadings.size} ${uniqueReadings.size === 1 ? "enlace" : "enlaces"} listos para añadir.`;
+      } else {
+        const newCount = uniqueReadings.size - alreadySavedCount;
+        const parts = [
+          `${newCount} ${newCount === 1 ? "enlace nuevo" : "enlaces nuevos"}`,
+          `${alreadySavedCount} ${alreadySavedCount === 1 ? "ya guardado" : "ya guardados"}`
+        ];
+        if (duplicateCount > 0) parts.push(`${duplicateCount} ${duplicateCount === 1 ? "repetido" : "repetidos"} en la lista`);
+        elements.urlListPreview.textContent = `${parts.join("; ")}.`;
+      }
+      elements.urlListPreview.classList.remove("has-error");
+    } catch (error) {
+      elements.urlListPreview.textContent = error.message || "La lista contiene datos no válidos.";
+      elements.urlListPreview.classList.add("has-error");
+    }
+  }, 250);
+}
+
 function parsePastedUrlList(text) {
   const readingsToAdd = [];
   let nextTitle = "";
   let nextTags = [];
   let nextFavorite = false;
   let nextRead = false;
+  let nextCreatedAt = null;
+  let tsvHeaders = null;
   let lineStart = 0;
   let lineNumber = 1;
 
@@ -546,7 +678,10 @@ function parsePastedUrlList(text) {
     const line = text.slice(lineStart, lineEnd).trim();
     if (line) {
       const titleComment = line.match(/^#\s*([^:]+)\s*:\s*(.*)$/);
-      if (titleComment && ["titulo", "title"].includes(normalizeSearchText(titleComment[1]))) {
+      const detectedTsvHeaders = !line.startsWith("#") ? parsePastedTsvHeaders(line) : null;
+      if (detectedTsvHeaders) {
+        tsvHeaders = detectedTsvHeaders;
+      } else if (titleComment && ["titulo", "title"].includes(normalizeSearchText(titleComment[1]))) {
         nextTitle = titleComment[2].trim();
         if (nextTitle.length > 500) throw new Error(`El título de la línea ${lineNumber} supera los 500 caracteres.`);
       } else if (titleComment && ["etiquetas", "tags"].includes(normalizeSearchText(titleComment[1]))) {
@@ -555,15 +690,18 @@ function parsePastedUrlList(text) {
         nextFavorite = parsePastedUrlListFlag(titleComment[2], lineNumber, "Favorita");
       } else if (titleComment && ["leida", "read"].includes(normalizeSearchText(titleComment[1]))) {
         nextRead = parsePastedUrlListFlag(titleComment[2], lineNumber, "Leída");
+      } else if (titleComment && ["fecha", "fecha de guardado", "creada", "created", "saved"].includes(normalizeSearchText(titleComment[1]))) {
+        nextCreatedAt = parsePastedUrlTimestamp(titleComment[2], lineNumber);
       } else if (!line.startsWith("#")) {
         if (readingsToAdd.length >= MAX_READINGS) {
           throw new Error(`La lista supera el límite de ${MAX_READINGS} lecturas.`);
         }
+        const tsvRow = parsePastedTsvUrlLine(line, tsvHeaders, lineNumber);
         const markdownLink = line.match(/^(?:[-*+]\s+|\d+[.)]\s+)?\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/i);
         const angleLink = line.match(/^(?:[-*+]\s+|\d+[.)]\s+)?<(https?:\/\/[^>\s]+)>$/i);
         const plainLine = line.replace(/^(?:[-*+]\s+|\d+[.)]\s+)/, "");
-        const pastedUrl = markdownLink?.[2] || angleLink?.[1] || plainLine;
-        const inlineTitle = markdownLink?.[1]?.trim() || "";
+        const pastedUrl = tsvRow?.url || markdownLink?.[2] || angleLink?.[1] || plainLine;
+        const inlineTitle = tsvRow?.title || markdownLink?.[1]?.trim() || "";
         const hasExplicitScheme = /^[a-z][a-z0-9+.-]*:/i.test(pastedUrl);
         if (hasExplicitScheme && !/^https?:\/\//i.test(pastedUrl)) {
           throw new Error(`La línea ${lineNumber} usa un protocolo no compatible; se admite http o https.`);
@@ -579,15 +717,16 @@ function parsePastedUrlList(text) {
           title,
           excerpt: "",
           note: "",
-          tags: nextTags,
-          favorite: nextFavorite,
-          createdAt: Date.now(),
-          read: nextRead
+          tags: tsvRow?.tags ?? nextTags,
+          favorite: tsvRow?.favorite ?? nextFavorite,
+          createdAt: nextCreatedAt ?? Date.now(),
+          read: tsvRow?.read ?? nextRead
         });
         nextTitle = "";
         nextTags = [];
         nextFavorite = false;
         nextRead = false;
+        nextCreatedAt = null;
       }
     }
     if (lineEnd === text.length) break;
@@ -597,6 +736,56 @@ function parsePastedUrlList(text) {
 
   if (readingsToAdd.length === 0) throw new Error("La lista no contiene direcciones web.");
   return readingsToAdd;
+}
+
+function parsePastedTsvHeaders(line) {
+  const cells = line.split("\t").map((cell) => normalizeSearchText(cell.trim()));
+  if (cells.length < 2) return null;
+  const headers = { url: -1, title: -1, tags: -1, favorite: -1, read: -1 };
+  const aliases = {
+    url: "url", enlace: "url", direccion: "url", "direccion web": "url", address: "url", link: "url", website: "url",
+    titulo: "title", title: "title", nombre: "title", name: "title", "page title": "title",
+    etiquetas: "tags", tags: "tags", labels: "tags",
+    favorita: "favorite", favorite: "favorite",
+    leida: "read", read: "read"
+  };
+  cells.forEach((value, index) => {
+    const field = aliases[value];
+    if (!field) return;
+    if (headers[field] !== -1) throw new Error(`La cabecera TSV repite la columna «${value}».`);
+    headers[field] = index;
+  });
+  return headers.url === -1 ? null : { ...headers, columnCount: cells.length };
+}
+
+function parsePastedTsvUrlLine(line, headers, lineNumber) {
+  const cells = line.split("\t");
+  if (headers) {
+    if (cells.length !== headers.columnCount) {
+      throw new Error(`La fila ${lineNumber} no tiene el mismo número de columnas que la cabecera TSV.`);
+    }
+    const value = (field) => headers[field] === -1 ? undefined : cells[headers[field]].trim();
+    return {
+      url: value("url"),
+      title: value("title") || "",
+      tags: headers.tags === -1 ? undefined : parsePastedUrlTags(value("tags") || "", lineNumber),
+      favorite: headers.favorite === -1 ? undefined : parsePastedUrlListFlag(value("favorite") || "", lineNumber, "Favorita"),
+      read: headers.read === -1 ? undefined : parsePastedUrlListFlag(value("read") || "", lineNumber, "Leída")
+    };
+  }
+  if (cells.length !== 2) return null;
+  const [first, second] = cells.map((cell) => cell.trim());
+  const firstIsUrl = looksLikePastedUrl(first);
+  const secondIsUrl = looksLikePastedUrl(second);
+  if (firstIsUrl === secondIsUrl) return null;
+  return firstIsUrl
+    ? { url: first, title: second }
+    : { url: second, title: first };
+}
+
+function looksLikePastedUrl(value) {
+  return /^(?:[a-z][a-z0-9+.-]*:\/\/|www\.)/i.test(value) ||
+    /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d+)?(?:[/?#][^\s]*)?$/i.test(value) && value.includes(".");
 }
 
 function parsePastedUrlTags(value, lineNumber) {
@@ -612,9 +801,17 @@ function parsePastedUrlTags(value, lineNumber) {
 
 function parsePastedUrlListFlag(value, lineNumber, label) {
   const normalized = normalizeSearchText(value.trim());
-  if (["si", "s", "yes", "y", "true", "verdadero", "1"].includes(normalized)) return true;
-  if (["no", "n", "false", "falso", "0"].includes(normalized)) return false;
+  if (["si", "s", "yes", "y", "true", "verdadero", "1", "leida", "leido", "read", "favorita", "favorite"].includes(normalized)) return true;
+  if (!normalized || ["no", "n", "false", "falso", "0", "unread", "pending", "pendiente"].includes(normalized)) return false;
   throw new Error(`El valor de ${label} en la línea ${lineNumber} debe ser Sí o No.`);
+}
+
+function parsePastedUrlTimestamp(value, lineNumber) {
+  const timestamp = Date.parse(value.trim());
+  if (!Number.isFinite(timestamp) || Math.abs(timestamp) > 8.64e15) {
+    throw new Error(`La fecha de guardado de la línea ${lineNumber} no es válida.`);
+  }
+  return timestamp;
 }
 
 async function openSettings() {
@@ -638,6 +835,17 @@ async function handleListAction(event) {
   if (!button) return;
 
   const { action, id } = button.dataset;
+  if (action === "copy-url") {
+    const reading = readings.find((item) => item.id === id);
+    if (!reading) return;
+    try {
+      await navigator.clipboard.writeText(reading.url);
+      setStatus("Enlace copiado al portapapeles.");
+    } catch {
+      setStatus("No se pudo copiar el enlace al portapapeles.", true);
+    }
+    return;
+  }
   if (action === "toggle-text") {
     const textKind = button.dataset.textKind;
     if (!id || !["excerpt", "note"].includes(textKind)) return;
@@ -645,8 +853,8 @@ async function handleListAction(event) {
     const expanded = button.getAttribute("aria-expanded") !== "true";
     const reading = readings.find((item) => item.id === id);
     const text = textKind === "excerpt" ? reading?.excerpt : reading?.note;
-    const matchesSearch = Boolean(normalizeSearchText(elements.search.value)) &&
-      normalizeSearchText(text).includes(normalizeSearchText(elements.search.value));
+    const textTerms = parseSearchQuery(normalizeSearchText(elements.search.value)).highlightTerms;
+    const matchesSearch = textTerms.length > 0 && textTerms.every((term) => normalizeSearchText(text).includes(term));
     if (expanded) {
       expandedReadingTexts.add(key);
       collapsedSearchTexts.delete(key);
@@ -1157,6 +1365,18 @@ function exportVisibleReadings() {
   }
 }
 
+async function copyVisibleUrls() {
+  const urls = [...new Set(visibleReadings.filter((item) => isWebUrl(item.url)).map((item) => item.url))];
+  if (urls.length === 0) return;
+
+  try {
+    await navigator.clipboard.writeText(urls.join("\n"));
+    setStatus(`Copiados ${urls.length} ${urls.length === 1 ? "enlace filtrado" : "enlaces filtrados"}.`);
+  } catch {
+    setStatus("No se pudieron copiar las URL filtradas.", true);
+  }
+}
+
 async function addTagToVisibleReadings(event) {
   event.preventDefault();
   const ids = visibleReadings.map((item) => item.id);
@@ -1383,10 +1603,45 @@ function handleFilterChange(event) {
 }
 
 function handleDateFilterChange() {
-  activeDateFilter = validDateFilter(elements.dateFilter.value) ? elements.dateFilter.value : "all";
+  const selectedFilter = validDateFilter(elements.dateFilter.value) ? elements.dateFilter.value : "all";
+  if (selectedFilter === "custom") {
+    if (elements.customDateDetails) elements.customDateDetails.open = true;
+    if (!activeDateFrom && !activeDateTo) {
+      activeDateFilter = "all";
+      elements.dateFilter.value = "all";
+    }
+    return;
+  }
+  activeDateFilter = selectedFilter;
+  setActiveDateRange("", "");
   renderedLimit = PAGE_SIZE;
   renderReadings();
-  void saveFilterPreference({ dateFilter: activeDateFilter });
+  void saveFilterPreference({ dateFilter: activeDateFilter, dateFrom: "", dateTo: "" });
+}
+
+function applyCustomDateFilter(event) {
+  event.preventDefault();
+  const from = elements.dateFrom.value;
+  const to = elements.dateTo.value;
+  if (!from && !to) {
+    setStatus("Elige al menos una fecha para el intervalo.", true);
+    return;
+  }
+  if ((from && !isValidDateInput(from)) || (to && !isValidDateInput(to))) {
+    setStatus("Introduce fechas válidas para el intervalo.", true);
+    return;
+  }
+  if (from && to && from > to) {
+    setStatus("La fecha «Desde» debe ser anterior o igual a «Hasta».", true);
+    return;
+  }
+  activeDateFilter = "custom";
+  if (elements.dateFilter) elements.dateFilter.value = activeDateFilter;
+  setActiveDateRange(from, to);
+  renderedLimit = PAGE_SIZE;
+  renderReadings();
+  void saveFilterPreference({ dateFilter: "custom", dateFrom: from, dateTo: to });
+  setStatus("Intervalo de fechas aplicado.");
 }
 
 function handleTagFilter(event) {
@@ -1473,6 +1728,7 @@ function clearFilters() {
   activeUntagged = false;
   activeDomain = "";
   activeDateFilter = "all";
+  setActiveDateRange("", "");
   elements.search.value = "";
   if (elements.dateFilter) elements.dateFilter.value = activeDateFilter;
   renderedLimit = PAGE_SIZE;
@@ -1483,7 +1739,9 @@ function clearFilters() {
     tag: activeTag,
     untagged: activeUntagged,
     domain: activeDomain,
-    dateFilter: activeDateFilter
+    dateFilter: activeDateFilter,
+    dateFrom: activeDateFrom,
+    dateTo: activeDateTo
   });
   elements.search.focus();
 }
@@ -1514,10 +1772,29 @@ function handleKeyboardShortcuts(event) {
   }
 
   if (
+    event.key.toLowerCase() === "l" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
+    !isEditingText && elements.urlListInput
+  ) {
+    event.preventDefault();
+    const listDetails = elements.urlListInput.closest("details");
+    if (listDetails) listDetails.open = true;
+    elements.urlListInput.focus();
+    return;
+  }
+
+  if (
     event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && editForm
   ) {
     event.preventDefault();
     editForm.requestSubmit();
+    return;
+  }
+  if (
+    event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+    target === elements.urlListInput && elements.urlListForm
+  ) {
+    event.preventDefault();
+    elements.urlListForm.requestSubmit();
     return;
   }
   if (
@@ -1621,13 +1898,14 @@ function handleKeyboardShortcuts(event) {
     return;
   }
   if (isEditingText && target !== elements.search) return;
-  if (activeFilter !== "all" || activeDomain || activeTag || activeUntagged || activeDateFilter !== "all") {
+  if (activeFilter !== "all" || activeDomain || activeTag || activeUntagged || activeDateFilter !== "all" || activeDateFrom || activeDateTo) {
     event.preventDefault();
     activeFilter = "all";
     activeDomain = "";
     activeTag = "";
     activeUntagged = false;
     activeDateFilter = "all";
+    setActiveDateRange("", "");
     if (elements.dateFilter) elements.dateFilter.value = activeDateFilter;
     renderedLimit = PAGE_SIZE;
     syncFilterButtons();
@@ -1637,7 +1915,9 @@ function handleKeyboardShortcuts(event) {
       tag: activeTag,
       untagged: activeUntagged,
       domain: activeDomain,
-      dateFilter: activeDateFilter
+      dateFilter: activeDateFilter,
+      dateFrom: activeDateFrom,
+      dateTo: activeDateTo
     });
     elements.search.focus();
   }
@@ -1690,9 +1970,10 @@ function showMoreReadings() {
 
 function renderReadings() {
   captureEditingDraft();
-  const query = normalizeSearchText(elements.search.value);
+  const query = normalizeSearchText(elements.search.value).trim();
+  const searchQuery = parseSearchQuery(query);
   if (elements.clearFiltersButton) {
-    const hasFilters = Boolean(query || activeFilter !== "all" || activeTag || activeUntagged || activeDomain || activeDateFilter !== "all");
+    const hasFilters = Boolean(query || activeFilter !== "all" || activeTag || activeUntagged || activeDomain || activeDateFilter !== "all" || activeDateFrom || activeDateTo);
     elements.clearFiltersButton.hidden = !hasFilters;
   }
   const previousTag = activeTag;
@@ -1712,10 +1993,40 @@ function renderReadings() {
   renderSiteFilter();
   const searchMatches = new WeakMap();
   const matchesSearch = (item) => {
-    if (query.length === 0) return true;
+    if (searchQuery.clauses.length === 0) return true;
     const cached = searchMatches.get(item);
     if (cached !== undefined) return cached;
-    const matches = getNormalizedSearchFields(item).some((value) => value.includes(query));
+    const hostname = normalizeSearchText(hostnameFrom(item.url));
+    const tags = (item.tags || []).map(normalizeSearchText);
+    const fields = getNormalizedSearchFields(item);
+    const matches = searchQuery.clauses.every((clause) => {
+      let clauseMatches;
+      if (clause.type === "status") {
+        clauseMatches = clause.value === "pending" ? !item.read
+          : clause.value === "read" ? item.read === true
+            : clause.value === "untagged" ? !item.tags?.length
+              : item.favorite === true;
+      } else if (clause.type === "has") {
+        clauseMatches = clause.value === "note" ? Boolean(item.note?.trim())
+          : clause.value === "excerpt" ? Boolean(item.excerpt?.trim())
+            : Boolean(item.tags?.length);
+      } else if (clause.type === "field") {
+        const fieldIndex = { title: 0, url: 1, excerpt: 2, note: 3 }[clause.field];
+        clauseMatches = fields[fieldIndex].includes(clause.value);
+      } else if (clause.type === "after" || clause.type === "before") {
+        const createdAt = validTimestamp(item.createdAt);
+        clauseMatches = createdAt !== null && (clause.type === "after" ? createdAt >= clause.value : createdAt < clause.value);
+      } else if (clause.type === "during") {
+        clauseMatches = matchesRelativeDateFilter(item, dateFilterNow, clause.value);
+      } else if (clause.type === "tag") {
+        clauseMatches = tags.some((tag) => tag.includes(clause.value));
+      } else if (clause.type === "site") {
+        clauseMatches = hostname === clause.value || hostname.endsWith(`.${clause.value}`);
+      } else {
+        clauseMatches = fields.some((value) => value.includes(clause.value));
+      }
+      return clause.negated ? !clauseMatches : clauseMatches;
+    });
     searchMatches.set(item, matches);
     return matches;
   };
@@ -1764,6 +2075,11 @@ function renderReadings() {
     elements.exportVisibleButton.hidden = visibleReadings.length === 0;
     elements.exportVisibleButton.textContent = `Exportar filtradas (${visibleReadings.length})`;
   }
+  if (elements.copyVisibleUrlsButton) {
+    const uniqueUrlCount = new Set(visibleReadings.filter((item) => isWebUrl(item.url)).map((item) => item.url)).size;
+    elements.copyVisibleUrlsButton.hidden = uniqueUrlCount === 0;
+    elements.copyVisibleUrlsButton.textContent = `Copiar enlaces filtrados (${uniqueUrlCount})`;
+  }
   if (elements.printButton) elements.printButton.hidden = visibleReadings.length === 0;
   if (elements.exportFormatControl) elements.exportFormatControl.hidden = visibleReadings.length === 0;
   if (elements.toggleVisibleFavoritesButton) {
@@ -1803,6 +2119,7 @@ function renderReadings() {
       ? "Sin resultados"
       : `Mostrando ${renderedCount} de ${filtered.length} ${filtered.length === 1 ? "resultado" : "resultados"}`;
   }
+  if (elements.printFilterSummary) elements.printFilterSummary.textContent = describePrintFilters();
   if (elements.showMoreButton) {
     const remaining = filtered.length - renderedCount;
     elements.showMoreButton.hidden = remaining <= 0;
@@ -1821,7 +2138,9 @@ function renderReadings() {
         ? "Guarda una página o pega su URL para volver a ella cuando tengas tiempo."
         : "Guarda una página y vuelve a ella cuando tengas tiempo.";
     } else if (byDate.length === 0) {
-      title.textContent = activeDateFilter === "today"
+      title.textContent = activeDateFrom || activeDateTo
+        ? "No hay lecturas en este intervalo"
+        : activeDateFilter === "today"
         ? "No hay lecturas de hoy"
         : activeDateFilter === "yesterday"
         ? "No hay lecturas de ayer"
@@ -1832,7 +2151,7 @@ function renderReadings() {
           : activeDateFilter === "quarter" ? "No hay lecturas de los últimos 90 días"
             : activeDateFilter === "older90" ? "No hay lecturas anteriores a 90 días"
               : "No hay lecturas anteriores a 30 días";
-      description.textContent = "Elige otro periodo o limpia los filtros.";
+      description.textContent = "Elige otras fechas o limpia los filtros.";
     } else if (byStatus.length === 0) {
       title.textContent = activeDomain
         ? `No hay lecturas de ${activeDomain} en este filtro`
@@ -1854,8 +2173,47 @@ function renderReadings() {
     return;
   }
 
-  for (const item of filtered.slice(0, renderedLimit)) elements.list.append(createReadingCard(item, query));
+  for (const item of filtered.slice(0, renderedLimit)) elements.list.append(createReadingCard(item, searchQuery.highlightTerms));
   restoreEditingDraftFocus();
+}
+
+function describePrintFilters() {
+  const filters = [];
+  if (activeFilter !== "all") filters.push(FILTER_LABELS[activeFilter] || activeFilter);
+  const dateLabels = {
+    today: "Hoy",
+    yesterday: "Ayer",
+    week: "Últimos 7 días",
+    month: "Últimos 30 días",
+    middle: "Entre 31 y 90 días",
+    quarter: "Últimos 90 días",
+    older: "Más de 30 días",
+    older90: "Más de 90 días"
+  };
+  if (dateLabels[activeDateFilter]) filters.push(dateLabels[activeDateFilter]);
+  if (activeDateFrom) filters.push(`Desde: ${formatCustomDate(activeDateFrom)}`);
+  if (activeDateTo) filters.push(`Hasta: ${formatCustomDate(activeDateTo)}`);
+  if (activeDomain) filters.push(`Sitio: ${activeDomain}`);
+  if (activeUntagged) filters.push("Sin etiqueta");
+  else if (activeTag) filters.push(`Etiqueta: ${activeTag}`);
+  const query = elements.search.value.trim();
+  if (query) filters.push(`Búsqueda: «${query}»`);
+  const sortLabels = {
+    newest: "Más recientes",
+    oldest: "Más antiguas",
+    title: "Título A–Z",
+    favorites: "Favoritas primero",
+    site: "Sitio A–Z"
+  };
+  const order = sortLabels[activeSort] || sortLabels.newest;
+  return filters.length
+    ? `Filtros aplicados: ${filters.join(" · ")} · Orden: ${order}`
+    : `Sin filtros adicionales · Orden: ${order}.`;
+}
+
+function formatCustomDate(value) {
+  return new Intl.DateTimeFormat("es-ES", { dateStyle: "medium" })
+    .format(new Date(`${value}T00:00:00`));
 }
 
 function captureEditingDraft() {
@@ -1924,6 +2282,76 @@ function normalizeSearchText(value) {
     .toLocaleLowerCase("es");
 }
 
+function parseSearchQuery(query) {
+  const clauses = [];
+  const highlightTerms = [];
+  const tokens = query.match(/-?(?:[^\s"]+|"[^"]*")+/g) || [];
+  for (const rawToken of tokens) {
+    const negated = rawToken.startsWith("-") && rawToken.length > 1;
+    const token = negated ? rawToken.slice(1) : rawToken;
+    const addClause = (clause) => clauses.push({ ...clause, negated });
+    const operator = token.match(/^(is|tag|site|has|after|before|during|title|url|note|excerpt):(.+)$/);
+    if (operator) {
+      const value = operator[2].replace(/^"|"$/g, "");
+      if (operator[1] === "is") {
+        const statusAliases = {
+          pending: "pending", unread: "pending", pendiente: "pending", pendientes: "pending",
+          read: "read", leida: "read", leidas: "read",
+          favorite: "favorite", favorites: "favorite", favorita: "favorite", favoritas: "favorite",
+          untagged: "untagged", "sin etiqueta": "untagged"
+        };
+        const status = Object.hasOwn(statusAliases, value) ? statusAliases[value] : null;
+        if (status) {
+          addClause({ type: "status", value: status });
+          continue;
+        }
+      } else if (operator[1] === "tag" && value) {
+        addClause({ type: "tag", value });
+        if (!negated) highlightTerms.push(value);
+        continue;
+      } else if (["title", "url", "note", "excerpt"].includes(operator[1]) && value) {
+        addClause({ type: "field", field: operator[1], value });
+        if (!negated) highlightTerms.push(value);
+        continue;
+      } else if (operator[1] === "site" && /^[a-z0-9.-]+$/.test(value) && value.includes(".")) {
+        addClause({ type: "site", value });
+        continue;
+      } else if (operator[1] === "has" && ["note", "excerpt", "tags"].includes(value)) {
+        addClause({ type: "has", value });
+        continue;
+      } else if (operator[1] === "after" || operator[1] === "before") {
+        const boundary = searchDateBoundary(value, operator[1] === "before");
+        if (boundary !== null) {
+          addClause({ type: operator[1], value: boundary });
+          continue;
+        }
+      } else if (operator[1] === "during" && ["today", "yesterday", "week", "month", "middle", "quarter", "older", "older90"].includes(value)) {
+        addClause({ type: "during", value });
+        continue;
+      }
+    }
+    const text = token.replace(/^"|"$/g, "");
+    if (text) {
+      addClause({ type: "text", value: text });
+      if (!negated) highlightTerms.push(text);
+    }
+  }
+  return { clauses, highlightTerms };
+}
+
+function searchDateBoundary(value, nextDay = false) {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const [, yearText, monthText, dayText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText) - 1;
+  const day = Number(dayText);
+  const date = new Date(year, month, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day) return null;
+  if (nextDay) date.setDate(date.getDate() + 1);
+  return date.getTime();
+}
+
 function getNormalizedSearchFields(item) {
   let fields = readingSearchIndex.get(item);
   if (!fields) {
@@ -1935,8 +2363,11 @@ function getNormalizedSearchFields(item) {
 }
 
 function searchMatchRanges(value, query) {
-  const needle = Array.from(normalizeSearchText(query));
-  if (needle.length === 0) return [];
+  const needles = (Array.isArray(query) ? query : [query])
+    .map((term) => Array.from(normalizeSearchText(term)))
+    .filter((term) => term.length > 0)
+    .sort((left, right) => right.length - left.length);
+  if (needles.length === 0) return [];
 
   const characters = [];
   const ranges = [];
@@ -1957,21 +2388,29 @@ function searchMatchRanges(value, query) {
 
   const matches = [];
   let lastEnd = 0;
-  for (let index = 0; index <= characters.length - needle.length;) {
-    let matchesNeedle = true;
-    for (let part = 0; part < needle.length; part += 1) {
-      if (characters[index + part] !== needle[part]) {
-        matchesNeedle = false;
+  for (let index = 0; index < characters.length;) {
+    let matchedLength = 0;
+    for (const needle of needles) {
+      if (index + needle.length > characters.length) continue;
+      let matchesNeedle = true;
+      for (let part = 0; part < needle.length; part += 1) {
+        if (characters[index + part] !== needle[part]) {
+          matchesNeedle = false;
+          break;
+        }
+      }
+      if (matchesNeedle) {
+        matchedLength = needle.length;
         break;
       }
     }
-    if (matchesNeedle) {
+    if (matchedLength > 0) {
       const start = ranges[index].start;
-      const end = ranges[index + needle.length - 1].end;
+      const end = ranges[index + matchedLength - 1].end;
       if (start >= lastEnd) {
         matches.push({ start, end });
         lastEnd = end;
-        index += needle.length;
+        index += matchedLength;
         continue;
       }
     }
@@ -2202,10 +2641,12 @@ function createReadingCard(item, query) {
     .join(" · ");
   card.append(printState);
   const visibleTitle = item.title || item.url;
+  const titleMatchesSearch = query.length > 0 && query.every((term) => normalizeSearchText(visibleTitle).includes(term));
+  const urlMatchesSearch = query.length > 0 && query.every((term) => normalizeSearchText(item.url).includes(term));
   if (
-    query &&
-    !normalizeSearchText(visibleTitle).includes(query) &&
-    normalizeSearchText(item.url).includes(query)
+    query.length > 0 &&
+    !titleMatchesSearch &&
+    urlMatchesSearch
   ) {
     const urlMatch = document.createElement("p");
     urlMatch.className = "reading-url-match";
@@ -2254,6 +2695,13 @@ function createReadingCard(item, query) {
   editButton.dataset.id = item.id;
   editButton.textContent = "Editar";
   editButton.setAttribute("aria-label", `Editar «${readingLabel}»`);
+  const copyButton = document.createElement("button");
+  copyButton.className = "text-button";
+  copyButton.type = "button";
+  copyButton.dataset.action = "copy-url";
+  copyButton.dataset.id = item.id;
+  copyButton.textContent = "Copiar enlace";
+  copyButton.setAttribute("aria-label", `Copiar el enlace de «${readingLabel}»`);
   const favoriteButton = document.createElement("button");
   favoriteButton.className = "text-button favorite";
   favoriteButton.type = "button";
@@ -2284,7 +2732,7 @@ function createReadingCard(item, query) {
   deleteButton.disabled = pendingReadingActions.has(`${item.id}:delete`);
   deleteButton.textContent = "Eliminar";
   deleteButton.setAttribute("aria-label", `Eliminar «${readingLabel}»`);
-  actions.append(favoriteButton, editButton, readButton, deleteButton);
+  actions.append(favoriteButton, editButton, copyButton, readButton, deleteButton);
   card.append(actions);
 
   return card;
@@ -2292,7 +2740,7 @@ function createReadingCard(item, query) {
 
 function appendExpandableText(card, item, textKind, value, query) {
   const key = `${item.id}:${textKind}`;
-  const matchedBySearch = Boolean(query) && normalizeSearchText(value).includes(query);
+  const matchedBySearch = query.length > 0 && query.every((term) => normalizeSearchText(value).includes(normalizeSearchText(term)));
   const expanded = expandedReadingTexts.has(key) || (matchedBySearch && !collapsedSearchTexts.has(key));
   const paragraph = document.createElement("p");
   paragraph.className = textKind === "excerpt" ? "excerpt" : "note-preview";

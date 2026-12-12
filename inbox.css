@@ -20,6 +20,7 @@ body.inbox-page {
 .inbox-page h1 { font-size: 32px; }
 .inbox-intro { margin: 8px 0 0; color: #6e786f; font-size: 13px; }
 .inbox-page .print-reading-state { display: none; }
+.inbox-page .print-filter-summary { display: none; }
 .inbox-page .print-button { min-height: 34px; padding: 0 11px; border: 1px solid #dce5db; border-radius: 9px; color: #526e59; background: #fff; cursor: pointer; font-size: 11px; font-weight: 650; }
 .inbox-page .print-button:hover { background: #edf3ec; }
 .inbox-page .print-button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
@@ -38,6 +39,9 @@ body.inbox-page {
 .inbox-page .url-list-entry form { display: grid; gap: 8px; margin-top: 9px; }
 .inbox-page .url-list-entry textarea { width: 100%; min-height: 100px; padding: 10px 12px; border: 1px solid #dfe5dc; border-radius: 9px; color: #29372d; background: #fff; font: inherit; font-size: 12px; line-height: 1.5; resize: vertical; }
 .inbox-page .url-list-entry textarea:focus { outline: 2px solid #d6e4d7; border-color: #70917a; }
+.inbox-page .url-list-hint { margin: -2px 0 0; color: #788279; font-size: 10px; }
+.inbox-page .url-list-preview { min-height: 12px; margin: -3px 0 0; color: #526e59; font-size: 10px; }
+.inbox-page .url-list-preview.has-error { color: #9c554d; }
 .inbox-page .url-list-entry button { justify-self: end; min-height: 36px; padding: 0 14px; border: 1px solid #355c45; border-radius: 9px; color: #fff; background: #355c45; cursor: pointer; font-size: 11px; font-weight: 650; }
 .inbox-page .url-list-entry button:hover { background: #294c37; }
 .inbox-page .url-list-entry button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
@@ -48,6 +52,11 @@ body.inbox-page {
 .inbox-page .filter-button { padding: 8px 13px; font-size: 11px; }
 .inbox-page .filters { flex-wrap: wrap; }
 .inbox-page .sort-control select { max-width: none; height: 36px; padding: 0 11px; font-size: 12px; }
+.inbox-page .custom-date-filter { max-width: 600px; margin-top: 8px; font-size: 11px; }
+.inbox-page .custom-date-filter form { gap: 9px; margin-top: 9px; }
+.inbox-page .custom-date-filter label { gap: 4px; }
+.inbox-page .custom-date-filter input { min-height: 36px; padding: 0 9px; font-size: 12px; }
+.inbox-page .custom-date-filter button { min-height: 36px; padding: 0 12px; font-size: 11px; }
 .inbox-page .density-toggle { min-height: 36px; padding: 0 11px; border: 1px solid #dce5db; border-radius: 9px; color: #526e59; background: #fff; cursor: pointer; font-size: 11px; font-weight: 650; }
 .inbox-page .density-toggle:hover, .inbox-page .density-toggle.is-active { color: #355c45; background: #edf3ec; }
 .inbox-page .density-toggle:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
@@ -176,6 +185,11 @@ body.inbox-page.is-dark .add-url-form button { border-color: #52775b; background
 body.inbox-page.is-dark .url-list-entry { color: #aeb9af; }
 body.inbox-page.is-dark .url-list-entry textarea { border-color: #39443b; color: #dbe4dc; background: #232b25; }
 body.inbox-page.is-dark .url-list-entry textarea:focus { outline-color: #2c3b2e; }
+body.inbox-page.is-dark .url-list-hint { color: #aeb9af; }
+body.inbox-page.is-dark .url-list-preview { color: #b8d2ba; }
+body.inbox-page.is-dark .url-list-preview.has-error { color: #e7b5ae; }
+body.inbox-page.is-dark .custom-date-filter { color: #aeb9af; }
+body.inbox-page.is-dark .custom-date-filter input { border-color: #39443b; color: #dbe4dc; background: #232b25; }
 body.inbox-page.is-dark .url-list-entry button { border-color: #52775b; background: #355c45; }
 body.inbox-page.is-dark .inbox-intro { color: #aeb9af; }
 body.inbox-page.is-dark .bulk-scope-note { color: #9da99e; }
@@ -192,6 +206,7 @@ body.inbox-page.is-dark footer a { color: #b8d2ba; }
   body.inbox-page .url-list-entry,
   body.inbox-page .search-box,
   body.inbox-page .list-toolbar,
+  body.inbox-page .custom-date-filter,
   body.inbox-page .tag-filters,
   body.inbox-page .bulk-scope-note,
   body.inbox-page .bulk-actions,
@@ -201,6 +216,7 @@ body.inbox-page.is-dark footer a { color: #b8d2ba; }
   body.inbox-page .card-actions,
   body.inbox-page .expand-text-button { display: none !important; }
   body.inbox-page .results-summary { color: #333; font-size: 10pt; }
+  body.inbox-page .print-filter-summary { display: block; margin: 3px 2px 10px; color: #444; font-size: 9pt; }
   body.inbox-page .reading-list { display: grid; max-height: none; overflow: visible; }
   body.inbox-page .reading-card { break-inside: avoid; border: 1px solid #bbb; border-radius: 0; color: #171d19; background: #fff; opacity: 1; box-shadow: none; }
   body.inbox-page .card-meta,

@@ -3,6 +3,7 @@ const VIEW_SETTINGS_KEY = "viewSettings";
 const BACKUP_FORMAT = "bandeja-de-lectura";
 const BACKUP_VERSION = 1;
 const MAX_IMPORT_BYTES = 12 * 1024 * 1024;
+const MAX_IMPORT_FILES = 50;
 const MAX_CSV_COLUMNS = 32;
 const BROWSER_ROOT_FOLDER_NAMES = new Set([
   "bookmarks bar",
@@ -43,6 +44,9 @@ const elements = {
   importDropzone: document.querySelector("#import-dropzone"),
   importPreview: document.querySelector("#import-preview"),
   importPreviewFile: document.querySelector("#import-preview-file"),
+  importPreviewFiles: document.querySelector("#import-preview-files"),
+  importPreviewFilesSummary: document.querySelector("#import-preview-files-summary"),
+  importPreviewFileList: document.querySelector("#import-preview-file-list"),
   importPreviewSummary: document.querySelector("#import-preview-summary"),
   importPreviewSamples: document.querySelector("#import-preview-samples"),
   importPreviewItems: document.querySelector("#import-preview-items"),
@@ -293,40 +297,108 @@ async function exportBookmarks() {
   }
 }
 
-async function prepareImport(droppedFile = null) {
-  const file = droppedFile || elements.importFile.files?.[0];
+async function prepareImport(droppedFiles = null) {
+  const files = droppedFiles
+    ? (Array.isArray(droppedFiles) ? droppedFiles : [droppedFiles])
+    : [...(elements.importFile.files || [])];
   elements.importFile.value = "";
-  if (!file) return;
+  if (files.length === 0) return;
 
-  setBusy(true);
-  setStatus("Leyendo y validando el archivo…");
   pendingImport = null;
   pendingImportCanFit = false;
   pendingImportSnapshot = null;
   pendingImportSkippedCount = 0;
   elements.importPreview.hidden = true;
 
+  if (files.length > MAX_IMPORT_FILES) {
+    setStatus(`Puedes importar hasta ${MAX_IMPORT_FILES} archivos a la vez.`, true);
+    return;
+  }
+
+  const totalBytes = files.reduce((total, file) => total + file.size, 0);
+  if (totalBytes > MAX_IMPORT_BYTES) {
+    setStatus("El conjunto de archivos supera el límite de 12 MB.", true);
+    return;
+  }
+
+  setBusy(true);
+  setStatus("Leyendo y validando " + (files.length === 1 ? "el archivo…" : files.length + " archivos…"));
+
   try {
-    if (file.size > MAX_IMPORT_BYTES) throw new Error("El archivo supera el límite de 12 MB.");
+    const imported = [];
+    for (const [index, file] of files.entries()) {
+      setStatus(files.length === 1
+        ? `Leyendo y validando ${file.name}…`
+        : `Leyendo archivo ${index + 1} de ${files.length}: ${file.name}…`);
+      try {
+        const result = await parseImportFile(file);
+        imported.push(...result.readings);
+        pendingImportSkippedCount += result.skippedCount;
+      } catch (error) {
+        throw new Error(file.name + ": " + (error.message || "no se pudo leer el archivo."));
+      }
+      if (imported.length > MAX_READINGS) {
+        throw new Error("El conjunto supera el límite de " + MAX_READINGS + " lecturas.");
+      }
+    }
+
+    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    const current = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
+    const fileLabel = files.length === 1
+      ? "Archivo: " + files[0].name + " · " + formatBytes(totalBytes)
+      : files.length + " archivos · " + formatBytes(totalBytes) + " en total";
+    elements.importPreviewFile.textContent = fileLabel;
+    elements.importPreviewFiles.hidden = files.length < 2;
+    elements.importPreviewFiles.open = false;
+    elements.importPreviewFileList.replaceChildren();
+    if (files.length > 1) {
+      elements.importPreviewFilesSummary.textContent = `Ver los ${files.length} archivos incluidos`;
+      for (const file of files) {
+        const row = document.createElement("li");
+        const name = document.createElement("span");
+        const size = document.createElement("span");
+        name.textContent = file.name;
+        size.textContent = formatBytes(file.size);
+        row.append(name, size);
+        elements.importPreviewFileList.append(row);
+      }
+    }
+    pendingImport = imported;
+    renderImportPreview(imported, current);
+    elements.importPreview.hidden = false;
+    setStatus("Revisa el resumen y confirma para importar.");
+    elements.importPreviewSummary.focus();
+  } catch (error) {
+    setStatus(error.message || "No se pudo leer la copia de seguridad.", true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function parseImportFile(file) {
     let imported;
+    let skippedCount = 0;
     const isCsv = file.name.toLocaleLowerCase("es").endsWith(".csv") || file.type === "text/csv";
     const isTsv = file.name.toLocaleLowerCase("es").endsWith(".tsv") || file.type === "text/tab-separated-values";
     const isJson = file.name.toLocaleLowerCase("es").endsWith(".json") || file.type === "application/json";
     const isPlainText = file.name.toLocaleLowerCase("es").endsWith(".txt") || file.type === "text/plain";
+    const isMarkdown = /\.(md|markdown)$/i.test(file.name) || file.type === "text/markdown";
     const isHtml = /\.(html|htm)$/i.test(file.name) || file.type === "text/html";
     const isUrlShortcut = /\.(url|webloc)$/i.test(file.name);
-    if (!isCsv && !isTsv && !isJson && !isPlainText && !isHtml && !isUrlShortcut) {
-      throw new Error("Selecciona una copia JSON, CSV, TSV, texto, acceso directo web o marcadores HTML.");
+    if (!isCsv && !isTsv && !isJson && !isPlainText && !isMarkdown && !isHtml && !isUrlShortcut) {
+      throw new Error("Selecciona una copia JSON, CSV, TSV, texto o Markdown, acceso directo web o marcadores HTML.");
     }
     const fileText = await readImportFileText(file);
     const firstLine = fileText.split(/\r\n|\n|\r/, 1)[0] || "";
     const isTabDelimitedText = isPlainText && detectCsvDelimiter(firstLine, true) === "\t";
-    if (isCsv || isTsv || isTabDelimitedText) {
+    if (isMarkdown) {
+      imported = parseMarkdownBackup(fileText);
+    } else if (isCsv || isTsv || isTabDelimitedText) {
       imported = parseCsvBackup(fileText);
     } else if (isHtml) {
       const parsed = parseBookmarkHtml(fileText);
       imported = parsed.readings;
-      pendingImportSkippedCount = parsed.skippedCount;
+      skippedCount = parsed.skippedCount;
     } else if (isUrlShortcut) {
       imported = [parseUrlShortcut(fileText, file.name)];
     } else if (isPlainText) {
@@ -335,6 +407,7 @@ async function prepareImport(droppedFile = null) {
       let nextTags = [];
       let nextFavorite = false;
       let nextRead = false;
+      let nextCreatedAt = null;
       let lineStart = 0;
       let lineNumber = 1;
       while (lineStart <= fileText.length) {
@@ -358,6 +431,8 @@ async function prepareImport(droppedFile = null) {
             nextFavorite = parseCsvBoolean(titleComment[2], "Favorita", lineNumber);
           } else if (titleComment && ["leida", "read"].includes(normalizeCsvValue(titleComment[1]))) {
             nextRead = parseCsvBoolean(titleComment[2], "Leída", lineNumber);
+          } else if (titleComment && ["fecha", "fecha de guardado", "creada", "created", "saved"].includes(normalizeCsvValue(titleComment[1]))) {
+            nextCreatedAt = parseUrlListTimestamp(titleComment[2], lineNumber);
           } else if (!line.startsWith("#")) {
             if (imported.length >= MAX_READINGS) {
               throw new Error(`El archivo supera el límite de ${MAX_READINGS} lecturas.`);
@@ -378,7 +453,8 @@ async function prepareImport(droppedFile = null) {
               excerpt: "",
               tags: nextTags,
               favorite: nextFavorite,
-              read: nextRead
+              read: nextRead,
+              createdAt: nextCreatedAt ?? undefined
             });
             if (!reading) {
               throw new Error(`La línea ${lineNumber} no contiene una URL http o https válida; no se ha importado nada.`);
@@ -388,6 +464,7 @@ async function prepareImport(droppedFile = null) {
             nextTags = [];
             nextFavorite = false;
             nextRead = false;
+            nextCreatedAt = null;
           }
         }
         if (lineEnd === fileText.length) break;
@@ -407,20 +484,7 @@ async function prepareImport(droppedFile = null) {
       throw new Error("La copia contiene una lectura con datos no válidos; no se ha importado nada.");
     }
     if (imported.length > MAX_READINGS) throw new Error(`La copia supera el límite de ${MAX_READINGS} lecturas.`);
-
-    const stored = await chrome.storage.local.get(STORAGE_KEY);
-    const current = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY] : [];
-    elements.importPreviewFile.textContent = `Archivo: ${file.name} · ${formatBytes(file.size)}`;
-    pendingImport = imported;
-    renderImportPreview(imported, current);
-    elements.importPreview.hidden = false;
-    setStatus("Revisa el resumen y confirma para importar.");
-    elements.importPreviewSummary.focus();
-  } catch (error) {
-    setStatus(error.message || "No se pudo leer la copia de seguridad.", true);
-  } finally {
-    setBusy(false);
-  }
+    return { readings: imported, skippedCount };
 }
 
 function parseUrlListTags(value, lineNumber) {
@@ -432,6 +496,152 @@ function parseUrlListTags(value, lineNumber) {
     throw new Error(`Una etiqueta de la línea ${lineNumber} supera los ${MAX_TAG_LENGTH} caracteres.`);
   }
   return tags;
+}
+
+function parseUrlListTimestamp(value, lineNumber) {
+  const timestamp = Date.parse(value.trim());
+  if (!Number.isFinite(timestamp) || Math.abs(timestamp) > 8.64e15) {
+    throw new Error(`La fecha de guardado de la línea ${lineNumber} no es válida.`);
+  }
+  return timestamp;
+}
+
+function parseMarkdownBackup(text) {
+  const readings = [];
+  let sectionRead = false;
+  let sectionFavorite = false;
+  let current = null;
+  let currentField = "";
+
+  const finishCurrent = () => {
+    if (!current) return;
+    if (readings.length >= MAX_READINGS) throw new Error(`El Markdown supera el límite de ${MAX_READINGS} lecturas.`);
+    const reading = normalizeReading(current);
+    if (!reading) throw new Error("El Markdown contiene una lectura con datos no válidos; no se ha importado nada.");
+    readings.push(reading);
+    current = null;
+    currentField = "";
+  };
+
+  for (const line of text.split(/\r\n|\n|\r/)) {
+    const section = line.match(/^##\s+(.+)$/);
+    if (section) {
+      const name = normalizeCsvValue(section[1]);
+      if (["leidas", "read", "completed", "done"].includes(name)) {
+        sectionRead = true;
+        sectionFavorite = false;
+      } else if (["pendientes", "pending", "unread", "to read"].includes(name)) {
+        sectionRead = false;
+        sectionFavorite = false;
+      } else if (["favoritas", "favorites", "favorite"].includes(name)) {
+        sectionRead = false;
+        sectionFavorite = true;
+      }
+      currentField = "";
+    }
+
+    const entry = parseMarkdownEntryLine(line);
+    if (entry) {
+      finishCurrent();
+      current = {
+        url: entry.url,
+        title: unescapeMarkdownText(entry.title),
+        excerpt: "",
+        note: "",
+        tags: [],
+        favorite: sectionFavorite,
+        read: entry.read ?? sectionRead
+      };
+      continue;
+    }
+    if (!current) continue;
+
+    const createdAt = line.match(/^\s*<!--\s*bandeja-created-at:\s*(-?\d+)\s*-->\s*$/i);
+    if (createdAt) {
+      current.createdAt = Number(createdAt[1]);
+      currentField = "";
+      continue;
+    }
+    if (/^\s*-\s+Guardada:/i.test(line)) {
+      current.favorite = current.favorite || line.includes("★ Favorita");
+      const savedDateText = line.replace(/^\s*-\s+Guardada:\s*/i, "").split("·", 1)[0].trim();
+      const savedTimestamp = parseMarkdownSavedDate(savedDateText);
+      if (current.createdAt === undefined && savedTimestamp !== null) current.createdAt = savedTimestamp;
+      currentField = "";
+      continue;
+    }
+    const tags = line.match(/^\s*-\s+Etiquetas:\s*(.*)$/i);
+    if (tags) {
+      current.tags = tags[1].split(",").map((tag) => unescapeMarkdownText(tag.trim())).filter(Boolean);
+      currentField = "";
+      continue;
+    }
+    if (/^\s*-\s+Fragmento:\s*$/i.test(line)) {
+      currentField = "excerpt";
+      continue;
+    }
+    if (/^\s*-\s+Nota:\s*$/i.test(line)) {
+      currentField = "note";
+      continue;
+    }
+    const quote = line.match(/^\s{4}>\s?(.*)$/);
+    if (quote && currentField) {
+      current[currentField] += `${current[currentField] ? "\n" : ""}${unescapeMarkdownText(quote[1])}`;
+      continue;
+    }
+    if (line.trim()) currentField = "";
+  }
+
+  finishCurrent();
+  if (readings.length === 0) throw new Error("El archivo Markdown no contiene enlaces de Bandeja válidos.");
+  return readings;
+}
+
+function parseMarkdownEntryLine(line) {
+  const marker = line.match(/^(?:[-*+]|\d+[.)])\s+(.+)$/);
+  if (!marker) return null;
+  let linkText = marker[1];
+  let read = null;
+  const checkbox = linkText.match(/^\[([ xX])\]\s+(.+)$/);
+  if (checkbox) {
+    read = checkbox[1].toLocaleLowerCase("es") === "x";
+    linkText = checkbox[2];
+  }
+  const link = linkText.match(/^\[((?:\\.|[^\]])+)\]\(<(https?:\/\/[^>\s]+)>\)$/i) ||
+    linkText.match(/^\[((?:\\.|[^\]])+)\]\((https?:\/\/[^)\s]+)\)$/i);
+  if (!link) return null;
+  return { title: link[1], url: link[2], read };
+}
+
+function unescapeMarkdownText(value) {
+  return String(value).replace(/\\([\\`*_{}\[\]()#+.!|>])/g, "$1");
+}
+
+function parseMarkdownSavedDate(value) {
+  const match = value.match(/^(\d{1,2})\s+(?:de\s+)?([a-záéíóú.]+)(?:\s+de)?\s+(\d{4})$/i);
+  if (!match) return null;
+  const months = {
+    ene: 0, enero: 0,
+    feb: 1, febrero: 1,
+    mar: 2, marzo: 2,
+    abr: 3, abril: 3,
+    may: 4, mayo: 4,
+    jun: 5, junio: 5,
+    jul: 6, julio: 6,
+    ago: 7, agosto: 7,
+    sep: 8, sept: 8, septiembre: 8, setiembre: 8,
+    oct: 9, octubre: 9,
+    nov: 10, noviembre: 10,
+    dic: 11, diciembre: 11
+  };
+  const day = Number(match[1]);
+  const monthName = normalizeCsvValue(match[2]).replace(/\.$/, "");
+  const month = months[monthName];
+  const year = Number(match[3]);
+  if (month === undefined) return null;
+  const date = new Date(year, month, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day) return null;
+  return date.getTime();
 }
 
 async function readImportFileText(file) {
@@ -548,11 +758,11 @@ function handleImportDrop(event) {
   elements.importDropzone.classList.remove("is-dragging");
   if (elements.importDropzone.dataset.busy === "true") return;
   const files = [...(event.dataTransfer?.files || [])];
-  if (files.length !== 1) {
-    setStatus("Suelta un solo archivo JSON, CSV, TSV o texto tabulado cada vez.", true);
+  if (files.length === 0) {
+    setStatus("Suelta uno o varios archivos JSON, CSV, TSV, texto, Markdown, accesos directos web o marcadores HTML.", true);
     return;
   }
-  void prepareImport(files[0]);
+  void prepareImport(files);
 }
 
 function renderImportPreviewItems(readings) {

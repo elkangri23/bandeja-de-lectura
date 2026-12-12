@@ -35,7 +35,9 @@
         <summary>Añadir varias URL a la vez</summary>
         <form id="url-list-form">
           <label class="visually-hidden" for="url-list-input">Lista de URL; admite comentarios #, títulos # Título: y enlaces Markdown</label>
-          <textarea id="url-list-input" rows="5" maxlength="12000000" placeholder="# Título: Artículo interesante&#10;- https://ejemplo.com/articulo&#10;[Otro artículo](https://otro-ejemplo.com)&#10;&lt;https://ejemplo.org&gt;"></textarea>
+          <textarea id="url-list-input" rows="5" maxlength="12000000" placeholder="# Título: Artículo interesante&#10;- https://ejemplo.com/articulo&#10;[Otro artículo](https://otro-ejemplo.com)&#10;&lt;https://ejemplo.org&gt;" aria-describedby="url-list-hint url-list-preview" aria-keyshortcuts="L Control+Enter Meta+Enter" title="Atajos: L para enfocar; Ctrl+Enter o ⌘Enter para añadir"></textarea>
+          <p class="url-list-hint" id="url-list-hint">Atajo L para abrir. Admite filas tabuladas con URL, título y etiquetas; Ctrl+Enter o ⌘Enter para añadir.</p>
+          <p class="url-list-preview" id="url-list-preview" aria-live="polite" aria-atomic="true"></p>
           <button type="submit">Añadir lista</button>
         </form>
       </details>
@@ -75,11 +77,20 @@
             <option value="quarter">Últimos 90 días</option>
             <option value="older">Hace más de 30 días</option>
             <option value="older90">Hace más de 90 días</option>
+            <option value="custom">Intervalo personalizado</option>
           </select>
         </label>
         <button class="density-toggle" id="density-toggle" type="button" aria-pressed="false">Vista compacta</button>
         <button class="clear-filters-button" id="clear-filters" type="button" hidden>Limpiar filtros</button>
       </div>
+      <details class="custom-date-filter" id="custom-date-details">
+        <summary>Intervalo personalizado</summary>
+        <form id="custom-date-form">
+          <label><span>Desde</span><input id="date-from" type="date"></label>
+          <label><span>Hasta</span><input id="date-to" type="date"></label>
+          <button type="submit">Aplicar intervalo</button>
+        </form>
+      </details>
       <nav class="tag-filters site-filter" id="site-filter" aria-label="Filtro por sitio" hidden></nav>
       <nav class="tag-filters" id="tag-filters" aria-label="Filtrar por etiqueta" hidden></nav>
       <p class="bulk-scope-note" id="bulk-scope-note" hidden>Las acciones de lote incluyen todos los resultados filtrados, aunque aún no estén cargados; abrir páginas se limita a 10 por vez.</p>
@@ -99,6 +110,7 @@
           </select>
         </label>
         <button class="bulk-export-button" id="export-visible" type="button" aria-describedby="bulk-scope-note" hidden>Exportar filtradas</button>
+        <button class="bulk-export-button" id="copy-visible-urls" type="button" aria-describedby="bulk-scope-note" hidden>Copiar enlaces filtrados</button>
         <button class="bulk-favorite-button" id="toggle-visible-favorites" type="button" aria-describedby="bulk-scope-note" hidden>Marcar favoritas filtradas</button>
         <button class="bulk-read-button" id="mark-visible-read" type="button" aria-describedby="bulk-scope-note" hidden>Marcar leídas filtradas</button>
         <button class="bulk-pending-button" id="mark-visible-pending" type="button" aria-describedby="bulk-scope-note" hidden>Volver a pendientes filtradas</button>
@@ -114,6 +126,7 @@
       </form>
 
       <p class="results-summary" id="results-summary" aria-live="polite" aria-atomic="true"></p>
+      <p class="print-filter-summary" id="print-filter-summary"></p>
       <section class="reading-list" id="reading-list" aria-label="Lecturas guardadas"></section>
       <button class="show-more-button" id="show-more-readings" type="button" hidden>Mostrar más lecturas</button>
       <details class="shortcut-help">
@@ -121,6 +134,7 @@
         <ul>
           <li><span>Buscar</span><span><kbd>/</kbd> o <kbd>Ctrl+F</kbd>/<kbd>⌘F</kbd></span></li>
           <li><span>Añadir URL</span><kbd>A</kbd></li>
+          <li><span>Añadir una lista de URL</span><kbd>L</kbd></li>
           <li><span>Abrir primer resultado visible</span><kbd>Enter</kbd></li>
           <li><span>Guardar página desde cualquier pestaña</span><kbd>Ctrl+Mayús+Y</kbd>/<kbd>⌘Mayús+Y</kbd></li>
           <li><span>Siguiente pendiente</span><kbd>N</kbd></li>

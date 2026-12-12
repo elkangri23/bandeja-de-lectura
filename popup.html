@@ -28,9 +28,9 @@
       <p class="status" id="status" role="status" aria-live="polite"></p>
 
       <label class="search-box">
-        <span class="visually-hidden">Buscar en la bandeja (atajos: / o Ctrl+F/⌘F; Enter abre el primer resultado visible; ? muestra los atajos)</span>
+        <span class="visually-hidden">Buscar en la bandeja (puedes combinar texto con title:título, url:dominio, note:texto, excerpt:texto, is:pending, is:read, is:favorite, is:untagged, has:note, has:excerpt, tag:etiqueta, site:dominio, during:week, after:AAAA-MM-DD o before:AAAA-MM-DD; anteponer un guion excluye la condición. Las fechas son locales y los límites inclusivos. Usa comillas para valores con espacios. Atajos: / o Ctrl+F/⌘F; Enter abre el primer resultado visible; ? muestra los atajos)</span>
         <span class="search-icon" aria-hidden="true">⌕</span>
-        <input id="search" type="search" placeholder="Buscar lecturas…" autocomplete="off">
+        <input id="search" type="search" placeholder="Buscar o filtrar lecturas…" autocomplete="off">
         <kbd class="search-shortcut" aria-hidden="true">/</kbd>
       </label>
 
@@ -63,10 +63,19 @@
             <option value="quarter">Últimos 90 días</option>
             <option value="older">Hace más de 30 días</option>
             <option value="older90">Hace más de 90 días</option>
+            <option value="custom">Intervalo personalizado</option>
           </select>
         </label>
         <button class="clear-filters-button" id="clear-filters" type="button" hidden>Limpiar filtros</button>
       </div>
+      <details class="custom-date-filter" id="custom-date-details">
+        <summary>Intervalo personalizado</summary>
+        <form id="custom-date-form">
+          <label><span>Desde</span><input id="date-from" type="date"></label>
+          <label><span>Hasta</span><input id="date-to" type="date"></label>
+          <button type="submit">Aplicar intervalo</button>
+        </form>
+      </details>
       <nav class="tag-filters site-filter" id="site-filter" aria-label="Filtro por sitio" hidden></nav>
       <nav class="tag-filters" id="tag-filters" aria-label="Filtrar por etiqueta" hidden></nav>
 
@@ -78,6 +87,12 @@
         <summary>Atajos de teclado (?)</summary>
         <ul>
           <li><span>Buscar</span><span><kbd>/</kbd> o <kbd>Ctrl+F</kbd>/<kbd>⌘F</kbd></span></li>
+          <li><span>Filtrar por estado, contenido, etiqueta o sitio</span><span><kbd>is:pending</kbd> <kbd>is:untagged</kbd> <kbd>tag:historia</kbd></span></li>
+          <li><span>Lecturas con nota o fragmento</span><span><kbd>has:note</kbd> <kbd>has:excerpt</kbd> <kbd>site:example.com</kbd></span></li>
+          <li><span>Buscar dentro de un campo</span><span><kbd>title:"cambio climático"</kbd> <kbd>note:pendiente</kbd></span></li>
+          <li><span>Filtrar por fecha guardada, ambos límites inclusivos</span><span><kbd>after:2026-01-01</kbd> <kbd>before:2026-01-31</kbd></span></li>
+          <li><span>Filtrar por periodo relativo</span><span><kbd>during:today</kbd> <kbd>during:week</kbd> <kbd>during:month</kbd></span></li>
+          <li><span>Excluir una condición</span><span><kbd>-is:read</kbd> <kbd>-tag:historia</kbd> <kbd>-palabra</kbd></span></li>
           <li><span>Abrir primer resultado visible</span><kbd>Enter</kbd></li>
           <li><span>Guardar página actual</span><kbd>Ctrl+S</kbd>/<kbd>⌘S</kbd></li>
           <li><span>Guardar página desde cualquier pestaña</span><kbd>Ctrl+Mayús+Y</kbd>/<kbd>⌘Mayús+Y</kbd></li>

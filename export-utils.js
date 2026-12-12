@@ -48,6 +48,10 @@ function createUrlListBackup(readings) {
     if (item.tags?.length) lines.push(`# Etiquetas: ${item.tags.join(", ")}`);
     if (item.favorite) lines.push("# Favorita: Sí");
     if (item.read) lines.push("# Leída: Sí");
+    const timestamp = Number(item.createdAt);
+    if (Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15) {
+      lines.push(`# Fecha de guardado: ${new Date(timestamp).toISOString()}`);
+    }
     lines.push(item.url);
     return lines;
   }).join("\n") + (readings.length ? "\n" : "");
@@ -153,6 +157,9 @@ function markdownSection(readings) {
     const metadata = [`Guardada: ${date}`];
     if (item.favorite) metadata.push("★ Favorita");
     const lines = [`- [${title}](<${url}>)`, `  - ${metadata.join(" · ")}`];
+    if (Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15) {
+      lines.push(`  <!-- bandeja-created-at: ${Math.trunc(timestamp)} -->`);
+    }
     if (item.tags?.length) lines.push(`  - Etiquetas: ${item.tags.map((tag) => escapeMarkdownText(tag.replace(/\s+/g, " "))).join(", ")}`);
     if (item.excerpt) lines.push("  - Fragmento:", ...markdownBlockquote(item.excerpt));
     if (item.note) lines.push("  - Nota:", ...markdownBlockquote(item.note));
