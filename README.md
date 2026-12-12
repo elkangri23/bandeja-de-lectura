@@ -11,11 +11,11 @@ Cuando encuentras algo interesante mientras trabajas, estudias o navegas, dejarl
 ## Funciones principales
 
 - Guarda la página activa desde el botón de la extensión, con un atajo de teclado o desde el menú contextual. También puedes guardar el texto que hayas seleccionado en una página.
-- Añade una URL directamente, pega una lista de enlaces o guarda varias páginas de una vez.
-- Conserva título, fragmento, nota, etiquetas, fecha, estado de lectura y favorito.
+- Añade una URL directamente, pega una lista de enlaces o guarda varias páginas de una vez; el pegado reconoce enlaces Markdown con destino normal o entre ángulos, incluidos los que copia la extensión, y admite notas con una o varias líneas `# Nota:` o una columna `Nota`/`Notas` en TSV.
+- Conserva título, fragmento, nota, etiquetas, fecha, estado de lectura y favorito. Puedes añadir una nota al guardar una página o una URL; si el duplicado ya tiene una nota distinta, se conserva la existente y la extensión te avisa.
 - Busca en títulos, URL, fragmentos, notas y etiquetas. Combina texto y operadores para precisar los resultados.
 - Filtra por estado, sitio, etiqueta y fecha; ordena por fecha, título, sitio, favoritas o lecturas pendientes.
-- Edita, copia, imprime, marca o elimina lecturas. La bandeja completa incluye acciones en lote para los resultados filtrados y permite deshacer eliminaciones durante la sesión.
+- Edita, copia el enlace como URL o Markdown y copia las notas o fragmentos guardados. También puedes imprimir, marcar o eliminar lecturas. La bandeja completa incluye acciones en lote para los resultados filtrados y permite deshacer eliminaciones durante la sesión.
 - Importa y exporta copias en varios formatos para conservar la información o llevarla a otras herramientas.
 
 ## Instalación
@@ -51,7 +51,7 @@ El ZIP aparece en `dist/` con la versión indicada en `manifest.json`. Descompr�
 
 ### Guardar una página o un fragmento
 
-- **Desde el botón:** abre la página que quieras conservar y pulsa el icono de Bandeja de lectura. El popup muestra la página y permite guardarla; puedes añadir etiquetas o marcarla como favorita.
+- **Desde el botón:** abre la página que quieras conservar y pulsa el icono de Bandeja de lectura. El popup muestra la página y permite guardarla con una nota personal, etiquetas o como favorita.
 - **Desde el teclado:** el atajo inicial es `Ctrl+Mayús+Y` en Windows y Linux, o `⌘+Mayús+Y` en macOS. Puedes cambiarlo en `chrome://extensions/shortcuts` o `edge://extensions/shortcuts`.
 - **Desde el menú contextual:** haz clic derecho en una página para guardarla. Selecciona un fragmento y usa la acción para guardar esa selección como parte de la lectura.
 
@@ -62,12 +62,14 @@ Si una URL ya estaba guardada, la extensión evita crear otra copia y combina la
 Abre el popup para consultar la lista y la bandeja completa para trabajar con más espacio. En la bandeja puedes:
 
 - añadir una URL o pegar una lista de enlaces;
+- añadir una nota personal a una URL en el mismo formulario;
 - marcar una lectura como pendiente, leída o favorita;
 - editar su título, fragmento, nota y etiquetas;
 - filtrar por estado, periodo, intervalo de fechas, sitio o etiqueta;
 - ordenar la lista y elegir una vista compacta o cómoda;
 - abrir una lectura o recorrer las pendientes filtradas;
-- gestionar varios resultados, imprimirlos o exportarlos.
+- gestionar varios resultados, imprimirlos o exportarlos;
+- copiar el enlace de una lectura como URL o Markdown con su título, o copiar su nota o fragmento guardados.
 
 El tema claro u oscuro y las preferencias de orden y filtros se conservan en este navegador.
 
@@ -116,11 +118,11 @@ También puedes usar los filtros visibles de estado, fecha, etiqueta y sitio. Si
 
 ## Importar, exportar y hacer copias
 
-Abre **Ajustes y copias de seguridad** desde la bandeja para descargar una copia completa o importar archivos. La extensión permite exportar JSON, Markdown, CSV, TSV, una lista de URL o marcadores HTML. Desde la bandeja completa también puedes exportar los resultados filtrados.
+Abre **Ajustes y copias de seguridad** desde la bandeja para descargar una copia completa o importar archivos. La extensión permite exportar JSON, Markdown, CSV, TSV, una lista de URL o marcadores HTML. Desde la bandeja completa también puedes exportar los resultados filtrados, copiarlos como lista de enlaces Markdown o reunir sus fragmentos y notas personales con título y fuente. Las notas copiadas usan un formato que se puede pegar de nuevo en la bandeja.
 
-Se pueden importar archivos JSON, CSV, TSV, texto tabulado (`.txt`), Markdown, marcadores HTML, listas de URL y accesos directos web `.url` de Windows o `.webloc` de macOS. CSV y TSV sirven para trabajar con una hoja de cálculo; la lista de URL ofrece un formato sencillo de texto.
+Se pueden importar archivos JSON, CSV, TSV, texto tabulado (`.txt`), Markdown, marcadores HTML, listas de URL y accesos directos web `.url` de Windows o `.webloc` de macOS. Las citas Markdown copiadas desde los resultados filtrados se pueden pegar de nuevo; la extensión conserva el fragmento, título y enlace de origen. CSV y TSV sirven para trabajar con una hoja de cálculo; la lista de URL ofrece un formato sencillo de texto.
 
-La importación muestra una vista previa antes de guardar. Puedes seleccionar o arrastrar hasta **50 archivos**, con un máximo conjunto de **12 MB**. Las lecturas nuevas se añaden a la bandeja y los duplicados se omiten; importar no reemplaza ni borra las lecturas existentes. La vista previa muestra los recuentos por archivo y avisa de las URL omitidas o inválidas.
+La importación muestra una vista previa antes de guardar. Puedes seleccionar o arrastrar hasta **50 archivos**, con un máximo conjunto de **12 MB**. Las lecturas nuevas se añaden a la bandeja y los duplicados se omiten; importar no reemplaza ni borra las lecturas existentes. La vista previa muestra los recuentos por archivo, indica cuántas lecturas nuevas incluyen notas y avisa de las URL omitidas o inválidas.
 
 Para trasladar la bandeja a otro navegador o dispositivo, exporta una copia y llévala allí de forma segura. Luego instala la extensión en el otro navegador e importa el archivo.
 
@@ -154,4 +156,4 @@ Archivos principales:
 
 La extensión está pensada para guardar y organizar lecturas en un perfil de navegador. No incluye sincronización propia entre dispositivos, cuentas, extracción automática del contenido completo de los artículos ni servicio web. El almacenamiento se limita a la información guardada en la extensión: la página original seguirá necesitando conexión a Internet si el sitio la requiere.
 
-**Versión documentada:** `1.0.168`.
+**Versión documentada:** `1.0.183`.

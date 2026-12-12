@@ -25,7 +25,9 @@
         <span>Guardar página actual</span>
       </button>
       <details class="save-tags-options">
-        <summary>Añadir etiquetas (opcional)</summary>
+        <summary>Nota, etiquetas y favorito (opcional)</summary>
+        <label class="visually-hidden" for="save-page-note">Nota personal para la página actual</label>
+        <textarea id="save-page-note" rows="2" maxlength="2000" placeholder="Nota personal…"></textarea>
         <label class="visually-hidden" for="save-page-tags">Etiquetas para la página actual, separadas por comas</label>
         <input id="save-page-tags" type="text" maxlength="338" list="tag-suggestions" placeholder="trabajo, historia, por revisar" title="Separadas por comas; máximo 10 etiquetas" autocomplete="off">
         <label class="save-favorite-option"><input id="save-page-favorite" type="checkbox"> Marcar como favorita</label>

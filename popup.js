@@ -8,6 +8,8 @@ const BACKUP_FORMAT = "bandeja-de-lectura";
 const BACKUP_VERSION = 1;
 const MAX_OPEN_TABS = 10;
 const PAGE_SIZE = 50;
+const MAX_EXCERPT_LENGTH = 500;
+const MAX_NOTE_LENGTH = 2000;
 const TAG_SEPARATOR_LENGTH = 2;
 const MAX_TAG_INPUT_LENGTH = MAX_TAGS_PER_READING * MAX_TAG_LENGTH + (MAX_TAGS_PER_READING - 1) * TAG_SEPARATOR_LENGTH;
 const SORT_OPTIONS = ["newest", "oldest", "title", "favorites", "site", "pending"];
@@ -21,12 +23,14 @@ const elements = {
   addUrlForm: document.querySelector("#add-url-form"),
   addUrlInput: document.querySelector("#add-url"),
   addUrlTitle: document.querySelector("#add-url-title"),
+  addUrlNote: document.querySelector("#add-url-note"),
   addUrlTags: document.querySelector("#add-url-tags"),
   addUrlFavorite: document.querySelector("#add-url-favorite"),
   urlListForm: document.querySelector("#url-list-form"),
   urlListInput: document.querySelector("#url-list-input"),
   urlListPreview: document.querySelector("#url-list-preview"),
   saveButton: document.querySelector("#save-page"),
+  savePageNote: document.querySelector("#save-page-note"),
   savePageTags: document.querySelector("#save-page-tags"),
   savePageFavorite: document.querySelector("#save-page-favorite"),
   settingsButton: document.querySelector("#open-settings"),
@@ -51,6 +55,9 @@ const elements = {
   deleteVisibleReadButton: document.querySelector("#delete-visible-read"),
   exportVisibleButton: document.querySelector("#export-visible"),
   copyVisibleUrlsButton: document.querySelector("#copy-visible-urls"),
+  copyVisibleMarkdownButton: document.querySelector("#copy-visible-markdown"),
+  copyVisibleExcerptsButton: document.querySelector("#copy-visible-excerpts"),
+  copyVisibleNotesButton: document.querySelector("#copy-visible-notes"),
   exportFormatControl: document.querySelector("#export-format-control"),
   exportFormat: document.querySelector("#export-format"),
   tagVisibleForm: document.querySelector("#tag-visible-form"),
@@ -139,6 +146,9 @@ elements.markVisiblePendingButton?.addEventListener("click", markVisibleAsPendin
 elements.deleteVisibleReadButton?.addEventListener("click", deleteVisibleReadings);
 elements.exportVisibleButton?.addEventListener("click", exportVisibleReadings);
 elements.copyVisibleUrlsButton?.addEventListener("click", copyVisibleUrls);
+elements.copyVisibleMarkdownButton?.addEventListener("click", copyVisibleMarkdown);
+elements.copyVisibleExcerptsButton?.addEventListener("click", copyVisibleExcerpts);
+elements.copyVisibleNotesButton?.addEventListener("click", copyVisibleNotes);
 elements.tagVisibleForm?.addEventListener("submit", addTagToVisibleReadings);
 elements.tagVisibleInput?.addEventListener("input", updateRemoveTagButton);
 elements.removeVisibleTagButton?.addEventListener("click", removeTagFromVisibleReadings);
@@ -539,11 +549,13 @@ async function saveCurrentPage() {
       type: "save-current-page",
       tabId: tab.id,
       tags,
-      favorite: elements.savePageFavorite.checked
+      favorite: elements.savePageFavorite.checked,
+      note: elements.savePageNote.value
     });
     if (!result?.ok) throw new Error(result?.error || "No se pudo guardar esta página.");
 
     elements.savePageTags.value = "";
+    elements.savePageNote.value = "";
     elements.savePageFavorite.checked = false;
     const details = savedReadingDetails(result);
     setStatus(result.reopened
@@ -579,13 +591,15 @@ async function saveEnteredUrl(event) {
       url: elements.addUrlInput.value.trim(),
       title: elements.addUrlTitle.value.trim(),
       tags,
-      favorite: elements.addUrlFavorite.checked
+      favorite: elements.addUrlFavorite.checked,
+      note: elements.addUrlNote.value
     });
     if (!result?.ok) throw new Error(result?.error || "No se pudo guardar el enlace.");
     const savedTitle = String(result.reading?.title || result.reading?.url || "Enlace");
     const statusTitle = savedTitle.length > 100 ? `${savedTitle.slice(0, 99)}…` : savedTitle;
     elements.addUrlInput.value = "";
     elements.addUrlTitle.value = "";
+    elements.addUrlNote.value = "";
     elements.addUrlTags.value = "";
     elements.addUrlFavorite.checked = false;
     const details = savedReadingDetails(result);
@@ -630,8 +644,8 @@ async function addUrlList(event) {
     if (!inputChangedDuringSave) elements.urlListInput.value = "";
     updatePastedUrlPreview();
     const resultMessage = result.addedCount === 0
-      ? `No se añadieron enlaces; ${result.duplicateCount} ya estaban guardados.`
-      : `Añadidos ${result.addedCount} ${result.addedCount === 1 ? "enlace" : "enlaces"}; omitidos ${result.duplicateCount} repetidos.`;
+      ? `No se añadieron lecturas; ${result.duplicateCount} ya estaban guardadas.`
+      : `Añadidas ${result.addedCount} ${result.addedCount === 1 ? "lectura" : "lecturas"}; omitidas ${result.duplicateCount} repetidas.`;
     setStatus(inputChangedDuringSave
       ? `${resultMessage} Se conservó la lista que editaste durante la operación.`
       : resultMessage);
@@ -658,22 +672,32 @@ function updatePastedUrlPreview() {
     urlListPreviewTimer = null;
     try {
       const parsed = parsePastedUrlList(text);
-      const uniqueReadings = new Map(parsed.map((reading) => [reading.url, reading]));
+      const uniqueReadings = new Map(parsed.map((reading) => [JSON.stringify([reading.url, reading.excerpt || ""]), reading]));
       const duplicateCount = parsed.length - uniqueReadings.size;
       const savedKeys = new Set(readings.map((reading) => JSON.stringify([reading.url, reading.excerpt || ""])));
+      const noteSummary = (count, onlyNew = false) => {
+        if (onlyNew) return count === 1 ? "1 lectura nueva con nota" : `${count} lecturas nuevas con nota`;
+        return count === 1 ? "1 lectura con nota" : `${count} lecturas con nota`;
+      };
       const alreadySavedCount = readingsLoaded
-        ? [...uniqueReadings.keys()].filter((url) => savedKeys.has(JSON.stringify([url, ""]))).length
+        ? [...uniqueReadings.values()].filter((reading) => savedKeys.has(JSON.stringify([reading.url, reading.excerpt || ""]))).length
         : null;
       if (alreadySavedCount === null) {
-        elements.urlListPreview.textContent = duplicateCount > 0
-          ? `${uniqueReadings.size} ${uniqueReadings.size === 1 ? "enlace distinto" : "enlaces distintos"}; ${duplicateCount} ${duplicateCount === 1 ? "repetido" : "repetidos"} en la lista.`
-          : `${uniqueReadings.size} ${uniqueReadings.size === 1 ? "enlace" : "enlaces"} listos para añadir.`;
+        const summary = duplicateCount > 0
+          ? `${uniqueReadings.size} ${uniqueReadings.size === 1 ? "lectura distinta" : "lecturas distintas"}; ${duplicateCount} ${duplicateCount === 1 ? "repetida" : "repetidas"} en la lista.`
+          : `${uniqueReadings.size} ${uniqueReadings.size === 1 ? "lectura" : "lecturas"} listas para añadir.`;
+        const noteCount = [...uniqueReadings.values()].filter((reading) => reading.note?.trim()).length;
+        elements.urlListPreview.textContent = `${summary}${noteCount > 0 ? ` ${noteSummary(noteCount)}.` : ""}`;
       } else {
-        const newCount = uniqueReadings.size - alreadySavedCount;
+        const newReadings = [...uniqueReadings.values()]
+          .filter((reading) => !savedKeys.has(JSON.stringify([reading.url, reading.excerpt || ""])));
+        const newCount = newReadings.length;
         const parts = [
-          `${newCount} ${newCount === 1 ? "enlace nuevo" : "enlaces nuevos"}`,
-          `${alreadySavedCount} ${alreadySavedCount === 1 ? "ya guardado" : "ya guardados"}`
+          `${newCount} ${newCount === 1 ? "lectura nueva" : "lecturas nuevas"}`,
+          `${alreadySavedCount} ${alreadySavedCount === 1 ? "ya guardada" : "ya guardadas"}`
         ];
+        const noteCount = newReadings.filter((reading) => reading.note?.trim()).length;
+        if (noteCount > 0) parts.push(noteSummary(noteCount, true));
         if (duplicateCount > 0) parts.push(`${duplicateCount} ${duplicateCount === 1 ? "repetido" : "repetidos"} en la lista`);
         elements.urlListPreview.textContent = `${parts.join("; ")}.`;
       }
@@ -688,10 +712,12 @@ function updatePastedUrlPreview() {
 function parsePastedUrlList(text) {
   const readingsToAdd = [];
   let nextTitle = "";
+  let nextNote = "";
   let nextTags = [];
   let nextFavorite = false;
   let nextRead = false;
   let nextCreatedAt = null;
+  const quotedExcerptLines = [];
   let tsvHeaders = null;
   let lineStart = 0;
   let lineNumber = 1;
@@ -707,11 +733,20 @@ function parsePastedUrlList(text) {
     if (line) {
       const titleComment = line.match(/^#\s*([^:]+)\s*:\s*(.*)$/);
       const detectedTsvHeaders = !line.startsWith("#") ? parsePastedTsvHeaders(line) : null;
-      if (detectedTsvHeaders) {
+      const citationAttribution = line.match(/^>\s*—\s+\[((?:\\.|[^\]])+)\]\((?:<([^>\s]+)>|(https?:\/\/[^)\s]+))\)$/i);
+      if (line.startsWith(">") && !citationAttribution) {
+        quotedExcerptLines.push(line.replace(/^>\s?/, ""));
+      } else if (detectedTsvHeaders) {
         tsvHeaders = detectedTsvHeaders;
       } else if (titleComment && ["titulo", "title"].includes(normalizeSearchText(titleComment[1]))) {
         nextTitle = titleComment[2].trim();
         if (nextTitle.length > 500) throw new Error(`El título de la línea ${lineNumber} supera los 500 caracteres.`);
+      } else if (titleComment && ["nota", "notas", "note", "notes"].includes(normalizeSearchText(titleComment[1]))) {
+        const noteLine = parsePastedUrlNote(titleComment[2], lineNumber);
+        nextNote = nextNote ? `${nextNote}\n${noteLine}` : noteLine;
+        if (nextNote.length > MAX_NOTE_LENGTH) {
+          throw new Error(`La nota acumulada antes de la línea ${lineNumber} supera los ${MAX_NOTE_LENGTH} caracteres.`);
+        }
       } else if (titleComment && ["etiquetas", "tags"].includes(normalizeSearchText(titleComment[1]))) {
         nextTags = parsePastedUrlTags(titleComment[2], lineNumber);
       } else if (titleComment && ["favorita", "favorite"].includes(normalizeSearchText(titleComment[1]))) {
@@ -725,11 +760,17 @@ function parsePastedUrlList(text) {
           throw new Error(`La lista supera el límite de ${MAX_READINGS} lecturas.`);
         }
         const tsvRow = parsePastedTsvUrlLine(line, tsvHeaders, lineNumber);
-        const markdownLink = line.match(/^(?:[-*+]\s+|\d+[.)]\s+)?\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/i);
+        const markdownLink = line.match(/^(?:[-*+]\s+|\d+[.)]\s+)?\[((?:\\.|[^\]])+)\]\((?:<([^>\s]+)>|(https?:\/\/[^)\s]+))\)$/i);
         const angleLink = line.match(/^(?:[-*+]\s+|\d+[.)]\s+)?<(https?:\/\/[^>\s]+)>$/i);
         const plainLine = line.replace(/^(?:[-*+]\s+|\d+[.)]\s+)/, "");
-        const pastedUrl = tsvRow?.url || markdownLink?.[2] || angleLink?.[1] || plainLine;
-        const inlineTitle = tsvRow?.title || markdownLink?.[1]?.trim() || "";
+        const markdownUrl = citationAttribution?.[2] || citationAttribution?.[3] || markdownLink?.[2] || markdownLink?.[3];
+        const pastedUrl = tsvRow?.url || markdownUrl || angleLink?.[1] || plainLine;
+        const markdownTitle = citationAttribution?.[1] || markdownLink?.[1];
+        const inlineTitle = tsvRow?.title || (markdownTitle ? unescapeMarkdownLinkLabel(markdownTitle).trim() : "");
+        const excerpt = quotedExcerptLines.join("\n").replace(/\n+$/, "");
+        if (excerpt.length > MAX_EXCERPT_LENGTH) {
+          throw new Error(`El fragmento citado de la línea ${lineNumber} supera los ${MAX_EXCERPT_LENGTH} caracteres.`);
+        }
         const hasExplicitScheme = /^[a-z][a-z0-9+.-]*:/i.test(pastedUrl);
         if (hasExplicitScheme && !/^https?:\/\//i.test(pastedUrl)) {
           throw new Error(`La línea ${lineNumber} usa un protocolo no compatible; se admite http o https.`);
@@ -743,18 +784,20 @@ function parsePastedUrlList(text) {
         readingsToAdd.push({
           url,
           title,
-          excerpt: "",
-          note: "",
+          excerpt,
+          note: tsvRow?.note ?? nextNote,
           tags: tsvRow?.tags ?? nextTags,
           favorite: tsvRow?.favorite ?? nextFavorite,
           createdAt: nextCreatedAt ?? Date.now(),
           read: tsvRow?.read ?? nextRead
         });
         nextTitle = "";
+        nextNote = "";
         nextTags = [];
         nextFavorite = false;
         nextRead = false;
         nextCreatedAt = null;
+        quotedExcerptLines.length = 0;
       }
     }
     if (lineEnd === text.length) break;
@@ -762,6 +805,7 @@ function parsePastedUrlList(text) {
     lineNumber += 1;
   }
 
+  if (quotedExcerptLines.length > 0) throw new Error("Hay un fragmento citado sin una URL de origen.");
   if (readingsToAdd.length === 0) throw new Error("La lista no contiene direcciones web.");
   return readingsToAdd;
 }
@@ -769,10 +813,11 @@ function parsePastedUrlList(text) {
 function parsePastedTsvHeaders(line) {
   const cells = line.split("\t").map((cell) => normalizeSearchText(cell.trim()));
   if (cells.length < 2) return null;
-  const headers = { url: -1, title: -1, tags: -1, favorite: -1, read: -1 };
+  const headers = { url: -1, title: -1, note: -1, tags: -1, favorite: -1, read: -1 };
   const aliases = {
     url: "url", enlace: "url", direccion: "url", "direccion web": "url", address: "url", link: "url", website: "url",
     titulo: "title", title: "title", nombre: "title", name: "title", "page title": "title",
+    nota: "note", notas: "note", note: "note", notes: "note",
     etiquetas: "tags", tags: "tags", labels: "tags",
     favorita: "favorite", favorite: "favorite",
     leida: "read", read: "read"
@@ -796,6 +841,7 @@ function parsePastedTsvUrlLine(line, headers, lineNumber) {
     return {
       url: value("url"),
       title: value("title") || "",
+      note: headers.note === -1 ? undefined : parsePastedUrlNote(value("note") || "", lineNumber),
       tags: headers.tags === -1 ? undefined : parsePastedUrlTags(value("tags") || "", lineNumber),
       favorite: headers.favorite === -1 ? undefined : parsePastedUrlListFlag(value("favorite") || "", lineNumber, "Favorita"),
       read: headers.read === -1 ? undefined : parsePastedUrlListFlag(value("read") || "", lineNumber, "Leída")
@@ -825,6 +871,18 @@ function parsePastedUrlTags(value, lineNumber) {
     throw new Error(`Una etiqueta de la línea ${lineNumber} supera los ${MAX_TAG_LENGTH} caracteres.`);
   }
   return [...new Set(tags.map((tag) => tag.toLocaleLowerCase("es")))];
+}
+
+function unescapeMarkdownLinkLabel(value) {
+  return String(value).replace(/\\([\\`*_{}\[\]<>!])/g, "$1");
+}
+
+function parsePastedUrlNote(value, lineNumber) {
+  const note = String(value || "").trim();
+  if (note.length > MAX_NOTE_LENGTH) {
+    throw new Error(`La nota de la línea ${lineNumber} supera los ${MAX_NOTE_LENGTH} caracteres.`);
+  }
+  return note;
 }
 
 function parsePastedUrlListFlag(value, lineNumber, label) {
@@ -863,14 +921,38 @@ async function handleListAction(event) {
   if (!button) return;
 
   const { action, id } = button.dataset;
-  if (action === "copy-url") {
+  if (action === "copy-url" || action === "copy-markdown") {
     const reading = readings.find((item) => item.id === id);
     if (!reading) return;
+    const markdown = action === "copy-markdown";
+    const text = markdown ? markdownLinkForReading(reading) : reading.url;
     try {
-      await navigator.clipboard.writeText(reading.url);
-      setStatus("Enlace copiado al portapapeles.");
+      await navigator.clipboard.writeText(text);
+      setStatus(markdown ? "Enlace Markdown copiado al portapapeles." : "Enlace copiado al portapapeles.");
     } catch {
-      setStatus("No se pudo copiar el enlace al portapapeles.", true);
+      setStatus(markdown ? "No se pudo copiar el enlace Markdown al portapapeles." : "No se pudo copiar el enlace al portapapeles.", true);
+    }
+    return;
+  }
+  if (action === "copy-excerpt") {
+    const reading = readings.find((item) => item.id === id);
+    if (!reading?.excerpt) return;
+    try {
+      await navigator.clipboard.writeText(reading.excerpt);
+      setStatus("Fragmento copiado al portapapeles.");
+    } catch {
+      setStatus("No se pudo copiar el fragmento al portapapeles.", true);
+    }
+    return;
+  }
+  if (action === "copy-note") {
+    const reading = readings.find((item) => item.id === id);
+    if (!reading?.note) return;
+    try {
+      await navigator.clipboard.writeText(reading.note);
+      setStatus("Nota copiada al portapapeles.");
+    } catch {
+      setStatus("No se pudo copiar la nota al portapapeles.", true);
     }
     return;
   }
@@ -1402,6 +1484,60 @@ async function copyVisibleUrls() {
     setStatus(`Copiados ${urls.length} ${urls.length === 1 ? "enlace filtrado" : "enlaces filtrados"}.`);
   } catch {
     setStatus("No se pudieron copiar las URL filtradas.", true);
+  }
+}
+
+async function copyVisibleMarkdown() {
+  const uniqueReadings = [...new Map(
+    visibleReadings
+      .filter((item) => isWebUrl(item.url))
+      .map((item) => [item.url, item])
+  ).values()];
+  if (uniqueReadings.length === 0) return;
+
+  const markdown = uniqueReadings.map((item) => `- ${markdownLinkForReading(item)}`).join("\n");
+  try {
+    await navigator.clipboard.writeText(markdown);
+    setStatus(`Copiados ${uniqueReadings.length} ${uniqueReadings.length === 1 ? "enlace Markdown" : "enlaces Markdown"} de los resultados filtrados.`);
+  } catch {
+    setStatus("No se pudieron copiar los enlaces Markdown filtrados.", true);
+  }
+}
+
+async function copyVisibleExcerpts() {
+  const excerpts = visibleReadings.filter((item) => item.excerpt && isWebUrl(item.url));
+  if (excerpts.length === 0) return;
+
+  const markdown = excerpts.map((item) => {
+    const quote = String(item.excerpt).replace(/\r\n?/g, "\n").split("\n")
+      .map((line) => `> ${line}`)
+      .join("\n");
+    return `${quote}\n>\n> — ${markdownLinkForReading(item)}`;
+  }).join("\n\n");
+  try {
+    await navigator.clipboard.writeText(markdown);
+    setStatus(`Copiados ${excerpts.length} ${excerpts.length === 1 ? "fragmento" : "fragmentos"} con su fuente.`);
+  } catch {
+    setStatus("No se pudieron copiar los fragmentos filtrados.", true);
+  }
+}
+
+async function copyVisibleNotes() {
+  const notedReadings = visibleReadings.filter((item) => item.note?.trim() && isWebUrl(item.url));
+  if (notedReadings.length === 0) return;
+
+  const pastedList = notedReadings.map((item) => {
+    const noteLines = String(item.note).trim().replace(/\r\n?/g, "\n")
+      .split("\n")
+      .map((line) => `# Nota: ${line}`);
+    const title = String(item.title || item.url).replace(/[\r\n]+/g, " ");
+    return [`# Título: ${title}`, ...noteLines, item.url].join("\n");
+  }).join("\n\n");
+  try {
+    await navigator.clipboard.writeText(pastedList);
+    setStatus(`Copiadas ${notedReadings.length} ${notedReadings.length === 1 ? "nota" : "notas"} con sus fuentes.`);
+  } catch {
+    setStatus("No se pudieron copiar las notas filtradas.", true);
   }
 }
 
@@ -2120,6 +2256,21 @@ function renderReadings() {
     elements.copyVisibleUrlsButton.hidden = uniqueUrlCount === 0;
     elements.copyVisibleUrlsButton.textContent = `Copiar enlaces filtrados (${uniqueUrlCount})`;
   }
+  if (elements.copyVisibleMarkdownButton) {
+    const uniqueUrlCount = new Set(visibleReadings.filter((item) => isWebUrl(item.url)).map((item) => item.url)).size;
+    elements.copyVisibleMarkdownButton.hidden = uniqueUrlCount === 0;
+    elements.copyVisibleMarkdownButton.textContent = `Copiar Markdown filtrado (${uniqueUrlCount})`;
+  }
+  if (elements.copyVisibleExcerptsButton) {
+    const excerptCount = visibleReadings.filter((item) => item.excerpt && isWebUrl(item.url)).length;
+    elements.copyVisibleExcerptsButton.hidden = excerptCount === 0;
+    elements.copyVisibleExcerptsButton.textContent = `Copiar citas filtradas (${excerptCount})`;
+  }
+  if (elements.copyVisibleNotesButton) {
+    const noteCount = visibleReadings.filter((item) => item.note?.trim() && isWebUrl(item.url)).length;
+    elements.copyVisibleNotesButton.hidden = noteCount === 0;
+    elements.copyVisibleNotesButton.textContent = `Copiar notas filtradas (${noteCount})`;
+  }
   if (elements.printButton) elements.printButton.hidden = visibleReadings.length === 0;
   if (elements.exportFormatControl) elements.exportFormatControl.hidden = visibleReadings.length === 0;
   if (elements.toggleVisibleFavoritesButton) {
@@ -2323,6 +2474,14 @@ function normalizeSearchText(value) {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLocaleLowerCase("es");
+}
+
+function markdownLinkForReading(reading) {
+  const label = String(reading.title || reading.url)
+    .replace(/[\r\n]+/g, " ")
+    .replace(/([\\`*_{}\[\]<>!])/g, "\\$1");
+  const destination = String(reading.url).replace(/[\s<>]/g, (character) => encodeURIComponent(character));
+  return `[${label}](<${destination}>)`;
 }
 
 function parseSearchQuery(query) {
@@ -2814,6 +2973,34 @@ function createReadingCard(item, query) {
   copyButton.dataset.id = item.id;
   copyButton.textContent = "Copiar enlace";
   copyButton.setAttribute("aria-label", `Copiar el enlace de «${readingLabel}»`);
+  const copyMarkdownButton = document.createElement("button");
+  copyMarkdownButton.className = "text-button";
+  copyMarkdownButton.type = "button";
+  copyMarkdownButton.dataset.action = "copy-markdown";
+  copyMarkdownButton.dataset.id = item.id;
+  copyMarkdownButton.textContent = "Copiar Markdown";
+  copyMarkdownButton.setAttribute("aria-label", `Copiar «${readingLabel}» como enlace Markdown`);
+  const actionButtons = [favoriteButton, editButton, copyButton, copyMarkdownButton];
+  if (item.excerpt) {
+    const copyExcerptButton = document.createElement("button");
+    copyExcerptButton.className = "text-button";
+    copyExcerptButton.type = "button";
+    copyExcerptButton.dataset.action = "copy-excerpt";
+    copyExcerptButton.dataset.id = item.id;
+    copyExcerptButton.textContent = "Copiar fragmento";
+    copyExcerptButton.setAttribute("aria-label", `Copiar el fragmento de «${readingLabel}»`);
+    actionButtons.push(copyExcerptButton);
+  }
+  if (item.note) {
+    const copyNoteButton = document.createElement("button");
+    copyNoteButton.className = "text-button";
+    copyNoteButton.type = "button";
+    copyNoteButton.dataset.action = "copy-note";
+    copyNoteButton.dataset.id = item.id;
+    copyNoteButton.textContent = "Copiar nota";
+    copyNoteButton.setAttribute("aria-label", `Copiar la nota de «${readingLabel}»`);
+    actionButtons.push(copyNoteButton);
+  }
   const favoriteButton = document.createElement("button");
   favoriteButton.className = "text-button favorite";
   favoriteButton.type = "button";
@@ -2844,7 +3031,7 @@ function createReadingCard(item, query) {
   deleteButton.disabled = pendingReadingActions.has(`${item.id}:delete`);
   deleteButton.textContent = "Eliminar";
   deleteButton.setAttribute("aria-label", `Eliminar «${readingLabel}»`);
-  actions.append(favoriteButton, editButton, copyButton, readButton, deleteButton);
+  actions.append(...actionButtons, readButton, deleteButton);
   card.append(actions);
 
   return card;
@@ -3009,6 +3196,8 @@ function savedReadingDetails(result) {
   const details = [];
   if (result.tagsAddedCount > 0) details.push(addedTagsLabel(result.tagsAddedCount));
   if (result.favoriteAdded) details.push("marcada como favorita");
+  if (result.noteAdded) details.push("nota añadida");
+  if (result.noteSkipped) details.push("se conservó la nota existente; no se aplicó la nueva");
   return details.join(" y ");
 }
 

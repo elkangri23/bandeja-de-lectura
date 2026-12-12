@@ -81,6 +81,8 @@ h1 { margin: 0; font-size: 25px; letter-spacing: -.04em; }
 .save-tags-options summary:focus-visible { outline: 2px solid #6f9478; outline-offset: 3px; }
 .save-tags-options input { width: 100%; height: 34px; margin-top: 7px; padding: 0 10px; border: 1px solid #dfe5dc; border-radius: 8px; color: #29372d; background: #fff; font: inherit; font-size: 11px; }
 .save-tags-options input:focus { outline: 2px solid #d6e4d7; border-color: #70917a; }
+.save-tags-options textarea { width: 100%; min-height: 48px; margin-top: 7px; padding: 8px 10px; border: 1px solid #dfe5dc; border-radius: 8px; color: #29372d; background: #fff; font: inherit; font-size: 11px; resize: vertical; }
+.save-tags-options textarea:focus { outline: 2px solid #d6e4d7; border-color: #70917a; }
 .save-favorite-option { display: flex; align-items: center; gap: 6px; margin-top: 7px; cursor: pointer; }
 .save-favorite-option input { width: 14px; height: 14px; margin: 0; accent-color: #355c45; }
 
@@ -181,7 +183,7 @@ h1 { margin: 0; font-size: 25px; letter-spacing: -.04em; }
 .tag-chip { padding: 3px 7px; border: 1px solid #e3e9e1; border-radius: 12px; color: #5c705f; background: #f3f6f1; cursor: pointer; font-size: 9px; }
 .tag-chip:hover { border-color: #b7cbb9; background: #eaf0e8; }
 .tag-chip[aria-pressed="true"] { border-color: #b7cbb9; color: #355c45; background: #eaf0e8; }
-.card-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 9px; }
+.card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 12px; margin-top: 9px; }
 .text-button { padding: 2px 0; border: 0; color: #526e59; background: transparent; cursor: pointer; font-size: 10px; font-weight: 650; }
 .text-button:disabled { cursor: wait; opacity: .55; }
 .text-button:hover { text-decoration: underline; }
@@ -233,6 +235,8 @@ body.is-dark .reading-card,
 body.is-dark .show-more-button,
 body.is-dark .full-inbox-button,
 body.is-dark .save-tags-options input,
+body.is-dark .save-tags-options textarea,
+body.is-dark .add-url-form textarea,
 body.is-dark .edit-field input,
 body.is-dark .edit-field textarea { border-color: #39443b; color: #dbe4dc; background: #232b25; }
 body.is-dark .theme-button:hover,

@@ -29,6 +29,8 @@
         <input id="add-url" type="text" inputmode="url" maxlength="4096" placeholder="Pega una URL o un dominio…" autocomplete="url" aria-keyshortcuts="A" title="Atajo: A" required>
         <label class="visually-hidden" for="add-url-title">Título opcional</label>
         <input id="add-url-title" type="text" maxlength="500" placeholder="Título (opcional)" autocomplete="off">
+        <label class="visually-hidden" for="add-url-note">Nota personal opcional</label>
+        <textarea id="add-url-note" rows="2" maxlength="2000" placeholder="Nota personal (opcional)…"></textarea>
         <label class="visually-hidden" for="add-url-tags">Etiquetas opcionales, separadas por comas</label>
         <input id="add-url-tags" type="text" maxlength="338" list="tag-suggestions" placeholder="Etiquetas (opcional)" title="Separadas por comas; máximo 10 etiquetas" autocomplete="off">
         <label class="add-url-favorite"><input id="add-url-favorite" type="checkbox"> Marcar favorita</label>
@@ -37,9 +39,9 @@
       <details class="url-list-entry">
         <summary>Añadir varias URL a la vez</summary>
         <form id="url-list-form">
-          <label class="visually-hidden" for="url-list-input">Lista de URL; admite comentarios #, títulos # Título: y enlaces Markdown</label>
-          <textarea id="url-list-input" rows="5" maxlength="12000000" placeholder="# Título: Artículo interesante&#10;- https://ejemplo.com/articulo&#10;[Otro artículo](https://otro-ejemplo.com)&#10;&lt;https://ejemplo.org&gt;" aria-describedby="url-list-hint url-list-preview" aria-keyshortcuts="L Control+Enter Meta+Enter" title="Atajos: L para enfocar; Ctrl+Enter o ⌘Enter para añadir"></textarea>
-          <p class="url-list-hint" id="url-list-hint">Atajo L para abrir. Admite filas tabuladas con URL, título y etiquetas; Ctrl+Enter o ⌘Enter para añadir.</p>
+          <label class="visually-hidden" for="url-list-input">Lista de URL; admite comentarios # Nota:, # Título:, enlaces Markdown y citas copiadas desde la bandeja</label>
+          <textarea id="url-list-input" rows="5" maxlength="12000000" placeholder="# Título: Artículo interesante&#10;# Nota: Revisar el apartado de resultados&#10;# Nota: Compararlo con el estudio anterior&#10;- https://ejemplo.com/articulo&#10;[Otro artículo](https://otro-ejemplo.com)&#10;&lt;https://ejemplo.org&gt;" aria-describedby="url-list-hint url-list-preview" aria-keyshortcuts="L Control+Enter Meta+Enter" title="Atajos: L para enfocar; Ctrl+Enter o ⌘Enter para añadir"></textarea>
+          <p class="url-list-hint" id="url-list-hint">Atajo L para abrir. Admite enlaces Markdown y citas copiadas desde la bandeja, filas tabuladas con URL, título, nota y etiquetas; comentarios # Nota: se aplican a la siguiente URL y las líneas consecutivas se unen. Ctrl+Enter o ⌘Enter para añadir.</p>
           <p class="url-list-preview" id="url-list-preview" aria-live="polite" aria-atomic="true"></p>
           <button type="submit">Añadir lista</button>
         </form>
@@ -116,6 +118,9 @@
         </label>
         <button class="bulk-export-button" id="export-visible" type="button" aria-describedby="bulk-scope-note" hidden>Exportar filtradas</button>
         <button class="bulk-export-button" id="copy-visible-urls" type="button" aria-describedby="bulk-scope-note" hidden>Copiar enlaces filtrados</button>
+        <button class="bulk-export-button" id="copy-visible-markdown" type="button" aria-describedby="bulk-scope-note" hidden>Copiar Markdown filtrado</button>
+        <button class="bulk-export-button" id="copy-visible-excerpts" type="button" aria-describedby="bulk-scope-note" hidden>Copiar citas filtradas</button>
+        <button class="bulk-export-button" id="copy-visible-notes" type="button" aria-describedby="bulk-scope-note" hidden>Copiar notas filtradas</button>
         <button class="bulk-favorite-button" id="toggle-visible-favorites" type="button" aria-describedby="bulk-scope-note" hidden>Marcar favoritas filtradas</button>
         <button class="bulk-read-button" id="mark-visible-read" type="button" aria-describedby="bulk-scope-note" hidden>Marcar leídas filtradas</button>
         <button class="bulk-pending-button" id="mark-visible-pending" type="button" aria-describedby="bulk-scope-note" hidden>Volver a pendientes filtradas</button>

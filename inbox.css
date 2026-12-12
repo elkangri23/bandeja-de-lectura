@@ -30,9 +30,11 @@ body.inbox-page {
 .inbox-page .add-url-form #add-url { flex: 2; }
 .inbox-page .add-url-form #add-url-title,
 .inbox-page .add-url-form #add-url-tags { flex: 1; }
+.inbox-page .add-url-form #add-url-note { flex: 1 1 100%; min-height: 58px; padding: 8px 12px; border: 1px solid #dfe5dc; border-radius: 9px; color: #29372d; background: #fff; font: inherit; font-size: 12px; resize: vertical; }
 .inbox-page .add-url-favorite { display: flex; align-items: center; gap: 6px; color: #657067; font-size: 11px; cursor: pointer; }
 .inbox-page .add-url-form .add-url-favorite input { width: 14px; height: 14px; margin: 0; accent-color: #355c45; }
-.inbox-page .add-url-form input:focus { outline: 2px solid #d6e4d7; border-color: #70917a; }
+.inbox-page .add-url-form input:focus,
+.inbox-page .add-url-form textarea:focus { outline: 2px solid #d6e4d7; border-color: #70917a; }
 .inbox-page .add-url-form button { min-height: 40px; padding: 0 14px; border: 1px solid #355c45; border-radius: 9px; color: #fff; background: #355c45; cursor: pointer; font-size: 12px; font-weight: 650; }
 .inbox-page .add-url-form button:hover { background: #294c37; }
 .inbox-page .add-url-form button:focus-visible { outline: 2px solid #6f9478; outline-offset: 2px; }
